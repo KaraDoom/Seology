@@ -13,7 +13,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: var(--size)
 main { max-width: 176mm; margin: 0 auto; padding: 12mm 0; }
 h1, h2, h3 { line-height: 1.2; margin: 0; overflow-wrap: anywhere; min-width: 0; break-after: avoid; }
 h1 { font-size: 25pt; font-weight: 700; letter-spacing: -0.015em; max-width: 19ch; }
-h2 { font-size: 15pt; font-weight: 700; margin: 9mm 0 3mm; }
+h2 { font-size: 15pt; font-weight: 700; margin: 7mm 0 2.5mm; }
 h3 { font-size: 11.5pt; font-weight: 700; }
 p { margin: 0 0 2.5mm; max-width: 68ch; }
 a { color: inherit; }
@@ -60,7 +60,7 @@ thead { display: table-header-group; }
 .big { font-size: 26pt; font-weight: 700; line-height: 1.1; margin: 0 0 1mm; font-variant-numeric: tabular-nums; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10mm; }
 .next-page { break-before: page; }
-.foot { margin-top: 7mm; padding-top: 3mm; border-top: 0.5pt solid var(--line); color: var(--soft); font-size: var(--small); }
+.foot { margin-top: 4mm; padding-top: 2.5mm; border-top: 0.5pt solid var(--line); color: var(--soft); font-size: var(--small); }
 @media screen and (max-width: 720px) { main { padding: 6mm 5mm; } .route, .pair { grid-template-columns: minmax(0, 1fr); gap: 3mm; } h1 { font-size: 21pt; } }
 @media print { main { max-width: none; padding: 0; } }
 `;

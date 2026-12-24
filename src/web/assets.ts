@@ -72,6 +72,8 @@ td a { font-weight: 600; }
 .list summary:focus-visible { outline-offset: -3px; }
 .list summary b { font-weight: 600; }
 .list .body { padding: 4px 20px 20px 124px; }
+.list.two summary { grid-template-columns: minmax(0, 1fr) auto; }
+.list.two .body { padding-left: 20px; }
 .sev { font-size: 14px; font-weight: 600; color: var(--soft); }
 .sev.critical, .sev.high { color: var(--stop); }
 .sev.medium { color: var(--unsure); }

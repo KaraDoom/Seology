@@ -61,6 +61,11 @@ export interface ClientRow {
   scan: { date: string; problems: Problem[]; passed: Finding[] } | null;
 }
 
+function inShort(scan: Parameters<typeof route>[0]): string {
+  const states = route(scan).map((s) => s.state);
+  return states.includes('stop') ? 'No' : states.includes('unsure') ? 'Not fully checked' : states.includes('some') ? 'Partly' : 'Yes';
+}
+
 export function clientsPage(rows: ClientRow[]): string {
   const add = '<a class="button main" href="/new">Add client</a>';
   if (!rows.length) {
@@ -69,7 +74,7 @@ export function clientsPage(rows: ClientRow[]): string {
   return `<div class="head"><h1>Clients</h1>${add}</div><div class="wide"><table><thead><tr><th>Site</th><th>Business</th><th>Can Google find it?</th><th class="num">Serious problems</th><th>Last scan</th></tr></thead><tbody>${rows.map((r) => {
     const serious = r.scan?.problems.flatMap((p) => p.items).filter((i) => i.severity === 'critical' || i.severity === 'high').length;
     const last = r.job?.status === 'running' ? 'Scanning now' : r.scan ? esc(when(r.scan.date)) : 'Not scanned yet';
-    return `<tr><td><a href="/clients/${r.id}">${esc(host(r.input.siteUrl))}</a></td><td>${esc(r.input.businessType)}, ${esc(r.input.city)}</td><td>${r.scan ? esc(verdict(route(r.scan)).split('.')[0]!.split(',')[0]!) : ''}</td><td class="num">${serious ?? ''}</td><td>${last}</td></tr>`;
+    return `<tr><td><a href="/clients/${r.id}">${esc(host(r.input.siteUrl))}</a></td><td>${esc(r.input.businessType)}, ${esc(r.input.city)}</td><td>${r.scan ? inShort(r.scan) : ''}</td><td class="num">${serious ?? ''}</td><td>${last}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -199,8 +204,8 @@ export function fixesPage(id: string, fixes: Fix[], proposals: Proposal[], fault
     `<div class="field"><label for="f${n}-${f.name}">${esc(f.label)}${f.required ? '' : ' <span class="soft">(optional)</span>'}</label>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<input type="text" id="f${n}-${f.name}" name="${f.name}" maxlength="500"${f.required ? ' required' : ''}></div>`;
   return `${note(faults)}<div class="actions"><form method="post" action="/clients/${id}/fixes/code"><button class="plain" data-busy="Getting the code">Get the latest code</button></form><p class="soft" style="margin:0">Fixes start from the main branch and the latest scan.</p></div>
 ${fixes.length ? `<h2>Your fixes</h2><div class="wide"><table><thead><tr><th>Fix</th><th>Page</th><th>Checks</th><th>State</th></tr></thead><tbody>${fixes.map((f) => `<tr><td><a href="/clients/${id}/fixes/${f.name}">${esc(f.title)}</a></td><td>${esc(new URL(f.page).pathname)}</td><td>${f.checks.some((c) => c.result === 'failed') ? '<span class="sev high">Failed</span>' : f.checks.every((c) => c.result === 'skipped') ? 'Not run' : 'Passed'}</td><td>${f.pullRequest ? (f.pullRequest.opened ? 'Pull request opened' : 'Branch sent') : 'Waiting for you'}</td></tr>`).join('')}</tbody></table></div>` : ''}
-<h2>Fixes you can make</h2>${ready.length ? `<div class="list">${ready.map((p, n) => `<details><summary><span class="sev">${esc(TITLES[p.check] ?? p.check)}</span><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.what)}</p><form method="post" action="/clients/${id}/fixes"><input type="hidden" name="key" value="${esc(p.key)}">${p.fields.map((f) => field(f, n)).join('')}<button class="main" data-busy="Starting">Make this fix</button></form></div></details>`).join('')}</div>` : '<p>Nothing in the latest scan can be fixed automatically.</p>'}
-${blocked.length ? `<h2>Needs a developer</h2><div class="list">${blocked.map((p) => `<details><summary><span class="sev">${esc(TITLES[p.check] ?? p.check)}</span><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.blocked!)}</p></div></details>`).join('')}</div>` : ''}`;
+<h2>Fixes you can make</h2>${ready.length ? `<div class="list two">${ready.map((p, n) => `<details><summary><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.what)}</p><form method="post" action="/clients/${id}/fixes"><input type="hidden" name="key" value="${esc(p.key)}">${p.fields.map((f) => field(f, n)).join('')}<button class="main" data-busy="Starting">Make this fix</button></form></div></details>`).join('')}</div>` : '<p>Nothing in the latest scan can be fixed automatically.</p>'}
+${blocked.length ? `<h2>Needs a developer</h2><div class="list two">${blocked.map((p) => `<details><summary><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.blocked!)}</p></div></details>`).join('')}</div>` : ''}`;
 }
 
 export const getCodePage = (id: string, repo: string, faults: string[]) => `${note(faults)}<section class="sheet"><h2 style="margin-top:0">Get the code</h2><p>${esc(APP_NAME)} copies ${esc(repo)} to this computer or server and looks for findings it can fix. Nothing is sent to GitHub until you approve a fix.</p>

@@ -1,0 +1,24 @@
+{
+  "name": "seology",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "new": "node src/cli.ts new",
+    "scan": "node src/cli.ts scan",
+    "test": "node --test \"test/*.test.ts\"",
+    "demo": "node test/demo.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "parse5": "^8.1.1",
+    "robots-parser": "^3.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

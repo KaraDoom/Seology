@@ -1,0 +1,25 @@
+{
+  "name": "seology",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node src/web/server.ts",
+    "demo": "node test/demo.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.9",
+    "@netlify/blobs": "^8.1.2",
+    "parse5": "^8.1.1",
+    "robots-parser": "^3.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

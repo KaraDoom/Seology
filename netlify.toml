@@ -1,0 +1,10 @@
+[build]
+  # Every page is made by the functions. This folder only holds what Netlify needs to publish something.
+  publish = "public"
+  command = "npm run typecheck"
+
+[build.environment]
+  NODE_VERSION = "26"
+
+[functions]
+  directory = "netlify/functions"

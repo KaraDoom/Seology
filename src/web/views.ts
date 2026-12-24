@@ -1,0 +1,244 @@
+import { APP_NAME, LIMITS } from '../config.ts';
+import { TITLES } from '../checks/index.ts';
+import { plural } from '../checks/context.ts';
+import { rankingText } from '../client.ts';
+import type { Comparison } from '../compare.ts';
+import type { ClientData } from '../data/import.ts';
+import type { Section } from '../data/sections.ts';
+import type { Check, Fix } from '../fixes/engine.ts';
+import type { Proposal } from '../fixes/proposals.ts';
+import type { Job, JobKind } from '../job.ts';
+import type { ScanFile } from '../output.ts';
+import type { Estimate } from '../report/ai.ts';
+import { esc, route, routeHtml, verdict, type Report } from '../report/html.ts';
+import type { Problem } from '../report/problems.ts';
+import type { ClientInput, Finding, Severity } from '../types.ts';
+import { MIN_PASSWORD } from './auth.ts';
+
+const SEVERITY: Record<Severity, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+export const host = (url: string) => new URL(url).host.replace(/^www\./, '');
+export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const stampDate = (stamp: string) => when(`${stamp.slice(0, 10)}T${stamp.slice(11).replaceAll('-', ':')}Z`);
+
+export function layout(title: string, body: string, loggedIn = true): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title)} | ${esc(APP_NAME)}</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="bar"><div><a class="brand" href="/">${esc(APP_NAME)}</a>${loggedIn ? '<a href="/">Clients</a><a href="/settings">Settings</a><form method="post" action="/logout"><button>Log out</button></form>' : ''}</div></header>
+<main>${body}</main>
+</body>
+</html>
+`;
+}
+
+export const note = (messages: string[], bad = true) =>
+  messages.length ? `<div class="note${bad ? ' bad' : ''}" role="${bad ? 'alert' : 'status'}">${messages.length === 1 ? `<p>${esc(messages[0]!)}</p>` : `<ul>${messages.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`}</div>` : '';
+
+export const message = (title: string, text: string) => `<div class="narrow"><h1>${esc(title)}</h1><p>${esc(text)}</p><p><a href="/">Go to your clients</a></p></div>`;
+
+export const loginPage = (faults: string[] = []) => `<div class="narrow"><h1>Log in</h1><br>${note(faults)}
+<form method="post" action="/login" class="sheet"><div class="field"><label for="password">Password</label><input type="password" id="password" name="password" autocomplete="current-password" required autofocus></div>
+<button class="main">Log in</button></form></div>`;
+
+export const setupPage = (faults: string[] = [], code = '') => `<div class="narrow"><div class="head"><div><h1>Choose your password</h1><p>You are the only person who can log in. The password protects your clients’ data.</p></div></div>${note(faults)}
+<form method="post" action="/setup" class="sheet">
+<div class="field"><label for="code">Setup code</label><p class="hint">Shown in the window where you started ${esc(APP_NAME)}, or set as SETUP_CODE where it is hosted.</p><input type="text" id="code" name="code" value="${esc(code)}" autocomplete="off" required></div>
+<div class="field"><label for="password">New password</label><p class="hint">At least ${MIN_PASSWORD} characters. A few unrelated words work well.</p><input type="password" id="password" name="password" minlength="${MIN_PASSWORD}" autocomplete="new-password" required></div>
+<button class="main">Save password</button></form></div>`;
+
+export interface ClientRow {
+  id: string;
+  input: ClientInput;
+  job: Job | null;
+  scan: { date: string; problems: Problem[]; passed: Finding[] } | null;
+}
+
+function inShort(scan: Parameters<typeof route>[0]): string {
+  const states = route(scan).map((s) => s.state);
+  return states.includes('stop') ? 'No' : states.includes('unsure') ? 'Not fully checked' : states.includes('some') ? 'Partly' : 'Yes';
+}
+
+export function clientsPage(rows: ClientRow[]): string {
+  const add = '<a class="button main" href="/new">Add client</a>';
+  if (!rows.length) {
+    return `<div class="sheet narrow"><h1>Add your first client</h1><p>Enter the website, the business and the searches that matter. ${esc(APP_NAME)} then reads the site and explains what may be holding it back.</p>${add}</div>`;
+  }
+  return `<div class="head"><h1>Clients</h1>${add}</div><div class="wide"><table><thead><tr><th>Site</th><th>Business</th><th>Can Google find it?</th><th class="num">Serious problems</th><th>Last scan</th></tr></thead><tbody>${rows.map((r) => {
+    const serious = r.scan?.problems.flatMap((p) => p.items).filter((i) => i.severity === 'critical' || i.severity === 'high').length;
+    const last = r.job?.status === 'running' ? 'Scanning now' : r.scan ? esc(when(r.scan.date)) : 'Not scanned yet';
+    return `<tr><td><a href="/clients/${r.id}">${esc(host(r.input.siteUrl))}</a></td><td>${esc(r.input.businessType)}, ${esc(r.input.city)}</td><td>${r.scan ? inShort(r.scan) : ''}</td><td class="num">${serious ?? ''}</td><td>${last}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+
+export function clientForm(action: string, input: Partial<ClientInput>, faults: string[], isNew: boolean): string {
+  const area = (name: string, label: string, hint: string, value: string[] = []) =>
+    `<div class="field"><label for="${name}">${label}</label><p class="hint">${hint}</p><textarea id="${name}" name="${name}">${esc(value.join('\n'))}</textarea></div>`;
+  const text = (name: string, label: string, value = '', hint = '') =>
+    `<div class="field"><label for="${name}">${label}</label>${hint ? `<p class="hint">${hint}</p>` : ''}<input type="text" id="${name}" name="${name}" value="${esc(value)}"></div>`;
+  return `${note(faults)}<form method="post" action="${action}" class="sheet">
+${isNew ? text('siteUrl', 'Website', input.siteUrl, 'For example example.com') : `<input type="hidden" name="siteUrl" value="${esc(input.siteUrl ?? '')}">`}
+<div class="pair">${text('businessType', 'Type of business', input.businessType)}${text('city', 'City', input.city)}</div>
+${area('targetSearches', 'Searches the client wants to appear for', 'One per line, up to 20.', input.targetSearches)}
+${area('competitors', 'Competitor websites', `One per line, up to ${LIMITS.competitors}.`, input.competitors)}
+${area('observedRankings', 'Rankings you have seen yourself', 'One per line, such as: boiler repair leeds = 14. Write “none” if the site was not there. Add “on 2026-01-05” for another day than today.', input.observedRankings?.map(rankingText))}
+${area('privateWords', 'Words to keep from the AI', 'Names of people, one per line. Emails, phone numbers and addresses are always removed.', input.privateWords)}
+${text('repoUrl', 'GitHub repository', input.repoUrl, 'Only needed for fixes, such as https://github.com/owner/name')}
+<div class="field"><label class="check"><input type="checkbox" name="permission" value="yes"${input.permissionConfirmed ? ' checked' : ''}><span>The client has given permission to scan this site</span></label></div>
+<button class="main">${isNew ? 'Add client' : 'Save'}</button></form>`;
+}
+
+const TABS = [['', 'Findings'], ['/data', 'Google data'], ['/reports', 'Reports'], ['/fixes', 'Fixes'], ['/details', 'Details']] as const;
+
+export function clientPage(id: string, input: ClientInput, tab: (typeof TABS)[number][0], body: string, action = ''): string {
+  return `<div class="head"><div><h1>${esc(host(input.siteUrl))}</h1><p class="soft">${esc(input.businessType)} in ${esc(input.city)}</p></div>${action}</div>
+<nav class="tabs" aria-label="Client">${TABS.map(([path, name]) => `<a href="/clients/${id}${path}"${path === tab ? ' aria-current="page"' : ''}>${name}</a>`).join('')}</nav>${body}`;
+}
+
+export const scanButton = (id: string, first: boolean) =>
+  `<form method="post" action="/clients/${id}/scan"><button class="main" data-busy="Starting">${first ? 'Scan this site' : 'Scan again'}</button></form>`;
+
+const WORKING: Record<JobKind, [title: string, text: string]> = {
+  scan: ['Scanning', 'The site is read slowly, about one page per second, to be polite. You can close this page and come back.'],
+  report: ['Making the report', 'Gemini is writing. Its answer is then checked against the findings.'],
+  fix: ['Working on the code', 'Building and testing can take several minutes. You can close this page and come back.'],
+};
+
+export const progress = (id: string, job: Job, kind: JobKind) => `<section class="sheet" data-job="/clients/${id}/jobs/${kind}" aria-live="polite"><h2 style="margin-top:0">${WORKING[kind][0]}</h2>
+<p class="soft">${WORKING[kind][1]}</p><ol class="progress">${job.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></section>`;
+
+const found = (items: { url: string; message: string; evidence: string }[]) =>
+  `<ul class="found">${items.map((i) => `<li>${esc(i.message)}<span>${esc(i.url)}</span><span>${esc(i.evidence)}</span></li>`).join('')}</ul>`;
+
+const row = (severity: string, word: string, title: string, right: string, body: string, open = false) =>
+  `<details${open ? ' open' : ''}><summary><span class="sev ${severity}">${word}</span><b>${esc(title)}</b><span class="soft small">${right}</span></summary><div class="body">${body}</div></details>`;
+
+export function findingsPage(id: string, scan: ScanFile, report: Pick<Report, 'problems' | 'passed' | 'notChecked'>, scans: string[]): string {
+  const steps = route(report);
+  const { coverage } = scan;
+  const problems = report.problems.map((p, i) => row(p.severity, SEVERITY[p.severity], p.title, plural(p.items.length, 'place'),
+    `<p>${esc(p.explanation)}</p><p><b>Likely reason:</b> ${esc(p.likelyReason)}</p><p><b>What to do:</b> ${esc(p.action)}</p>${found(p.items)}`, i === 0)).join('');
+  const others = (list: Finding[], word: string) => [...Map.groupBy(list, (f) => f.check)]
+    .map(([check, all]) => row('', word, TITLES[check] ?? check, '', `<ul class="found">${all.map((f) => `<li>${esc(word === 'Passed' ? f.message : f.evidence)}<span>${esc(word === 'Passed' ? f.evidence : f.url)}</span></li>`).join('')}</ul>`)).join('');
+  return `${coverage.stoppedEarly ? note([`The scan ended early: ${coverage.stoppedEarly}`]) : ''}
+<section class="sheet"><h2 style="margin-top:0">Can Google find the site?</h2><p class="verdict">${verdict(steps)}</p>${routeHtml(steps)}</section>
+<p class="soft small" style="margin-top:12px">Scanned ${esc(when(scan.startedAt))}. ${plural(coverage.pagesRead, 'page')} read${coverage.knownPagesNotVisited.length ? `, ${coverage.knownPagesNotVisited.length} more not visited` : ''}.${scans.length > 1 ? ` <a href="/clients/${id}/compare">Compare with an earlier scan</a>` : ''}</p>
+<h2>What may be holding it back</h2>${problems ? `<div class="list">${problems}</div>` : '<p>The checks that could be made found nothing to fix.</p>'}
+<h2>Not checked</h2><p class="soft">These are open questions, not good news.</p><div class="list">${others(report.notChecked, 'Not checked')}</div>
+<h2>In order</h2>${report.passed.length ? `<div class="list">${others(report.passed, 'Passed')}</div>` : '<p>No check came back clean.</p>'}`;
+}
+
+export function comparePage(id: string, scans: string[], from: string, to: string, c: Comparison): string {
+  const pick = (name: string, label: string, chosen: string) =>
+    `<div><label for="${name}">${label}</label><select id="${name}" name="${name}">${scans.map((s) => `<option value="${s}"${s === chosen ? ' selected' : ''}>${esc(stampDate(s))}</option>`).join('')}</select></div>`;
+  const group = (title: string, empty: string, items: { url: string; message: string; evidence: string }[]) =>
+    `<h2>${title} (${items.length})</h2>${items.length ? `<div class="sheet">${found(items)}</div>` : `<p class="soft">${empty}</p>`}`;
+  return `<p><a href="/clients/${id}">Back to findings</a></p><form class="sheet actions" method="get">${pick('from', 'Before', from)}${pick('to', 'After', to)}<button class="plain" style="align-self:flex-end">Compare</button></form>
+${group('Fixed', 'Nothing was fixed between these scans.', c.fixed)}
+${group('New', 'No new problems.', c.added)}
+${group('Still there', 'Nothing was left over.', c.still)}
+${group('Cannot tell', 'Every earlier problem was looked at again.', c.unknown.map((u) => ({ ...u.finding, evidence: u.reason })))}`;
+}
+
+export function dataPage(id: string, data: ClientData, sections: Section[], faults: string[]): string {
+  const files = data.files.length ? `<div class="wide"><table><thead><tr><th>File</th><th>Read as</th><th></th></tr></thead><tbody>${data.files.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.use)}</td><td class="num"><form method="post" action="/clients/${id}/data/delete"><input type="hidden" name="name" value="${esc(f.name)}"><button class="plain danger" aria-label="Remove ${esc(f.name)}">Remove</button></form></td></tr>`).join('')}</tbody></table></div>` : '';
+  const table = (s: Section) => `<h2>${esc(s.title)}</h2>${s.skipped ? `<p class="soft">Skipped. ${esc(s.skipped)}</p>` : `${s.rows.length ? `<div class="wide"><table><thead><tr>${s.columns.map((c, i) => `<th${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${s.rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="num"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p>Nothing stood out.</p>'}<p class="soft small" style="margin-top:8px">${esc(s.note)}</p>`}`;
+  return `${note(faults)}<section class="sheet"><h2 style="margin-top:0">Add exports</h2>
+<form method="post" action="/clients/${id}/data" enctype="multipart/form-data"><div class="field"><label for="files">CSV files</label><input type="file" id="files" name="files" accept=".csv,.tsv,.txt" multiple required></div>
+<div class="field"><label class="check"><input type="checkbox" name="previous" value="yes"><span>These cover an earlier period, to compare with</span></label></div>
+<button class="main" data-busy="Uploading">Upload</button></form>
+<details style="margin-top:20px"><summary>Where to find the files</summary>
+<p style="margin-top:12px"><b>Search Console:</b> open Performance, choose Compare for the dates, then Export and Download CSV. Unzip it and upload Queries.csv and Pages.csv.</p>
+<p><b>Analytics:</b> open Reports, Engagement, Landing page. Add Bounce rate if it is missing, then Share, Download and CSV. A file with the columns Page, Calls and Forms also works.</p>
+<p><b>Google Ads:</b> open the Search terms report, then Download and .csv.</p><p>Use English as the language of each account while exporting. The files stay here and are never sent to an AI.</p></details></section>
+${files ? `<h2>Files</h2>${files}` : ''}${sections.map(table).join('')}`;
+}
+
+export interface ReportRow {
+  name: string;
+  report: Report;
+}
+
+export function reportsPage(id: string, rows: ReportRow[], scanned: boolean, ai: { model: string; keyed: boolean; estimate: Estimate | null }, faults: string[]): string {
+  const make = !scanned ? '<p>Scan the site first. A report is made from the latest scan.</p>' : `<div class="pair">
+<form method="post" action="/clients/${id}/reports"><h3>Standard wording</h3><p class="soft">Uses ${esc(APP_NAME)}’s own explanations. Nothing leaves this computer or server.</p><button class="main" data-busy="Making the report">Make report</button></form>
+<form method="post" action="/clients/${id}/reports"><input type="hidden" name="ai" value="yes"><h3>Wording by Gemini</h3>${ai.keyed && ai.estimate
+    ? `<p class="soft">Sends about ${ai.estimate.inputTokens.toLocaleString('en-GB')} tokens of public scan findings to ${esc(ai.model)}. Free on Google’s free tier, about $${ai.estimate.paidDollars.toFixed(2)} on the paid tier. Claims without evidence are thrown out.</p><button class="plain" data-busy="Waiting for Gemini">Make report with AI</button>`
+    : '<p class="soft">Add a Gemini key under <a href="/settings">Settings</a> to use this. The key is free.</p>'}</form></div>`;
+  return `${note(faults)}<section class="sheet"><h2 style="margin-top:0">New report</h2>${make}</section>
+${rows.length ? `<h2>Reports</h2><div class="wide"><table><thead><tr><th>Made</th><th>Wording</th><th>State</th></tr></thead><tbody>${rows.map((r) => `<tr><td><a href="/clients/${id}/reports/${r.name}">${esc(stampDate(r.name))}</a></td><td>${r.report.ai ? 'Gemini, checked' : 'Standard'}</td><td>${r.report.approvedAt ? `Approved ${esc(when(r.report.approvedAt))}` : 'Draft'}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+
+export function reportPage(id: string, name: string, report: Report, faults: string[]): string {
+  const at = `/clients/${id}/reports/${name}`;
+  const field = (p: Problem, key: 'title' | 'explanation' | 'likelyReason' | 'action', label: string) =>
+    `<div class="field"><label for="${p.ref}-${key}">${label}</label>${key === 'title' ? `<input type="text" id="${p.ref}-${key}" name="${p.ref}.${key}" value="${esc(p[key])}">` : `<textarea id="${p.ref}-${key}" name="${p.ref}.${key}">${esc(p[key])}</textarea>`}</div>`;
+  const rejected = report.ai?.rejected ?? [];
+  return `<p><a href="/clients/${id}/reports">All reports</a></p>${note(faults)}
+<section class="sheet"><h2 style="margin-top:0">${report.approvedAt ? 'Approved' : 'Draft'}</h2>
+<p>${report.approvedAt ? `Approved ${esc(when(report.approvedAt))}. Open a report and print it, or save it as a PDF from the print window.` : 'Read both reports first. They stay marked DRAFT until you approve them.'}</p>
+<div class="actions"><a class="button plain" href="${at}/free" target="_blank">Open free report</a><a class="button plain" href="${at}/paid" target="_blank">Open full report</a>${report.approvedAt ? '' : `<form method="post" action="${at}/approve"><button class="main">Approve both</button></form>`}</div>
+${report.ai ? `<p class="soft small" style="margin:16px 0 0">Wording by ${esc(report.ai.model)}. ${esc(report.ai.cost)}${rejected.length ? ` ${plural(rejected.length, 'answer')} thrown out and replaced with standard wording: ${esc(rejected.map((r) => `${r.ref} ${r.reason}`).join('; '))}.` : ''}</p>` : ''}</section>
+<h2>Change the wording</h2><p class="soft">Saving turns the report back into a draft. Promises and claims of certainty are refused.</p>
+<form method="post" action="${at}/edit"><div class="list">${report.problems.map((p) => row(p.severity, p.ref, p.title, p.source === 'ai' ? 'Gemini' : 'Standard', `${field(p, 'title', 'Title')}${field(p, 'explanation', 'Explanation')}${field(p, 'likelyReason', 'Likely reason')}${field(p, 'action', 'What to do')}`)).join('')}</div><p style="margin-top:16px"><button class="plain">Save wording</button></p></form>`;
+}
+
+export const detailsPage = (id: string, input: ClientInput, faults: string[], saved: boolean) => `${saved ? note(['Saved.'], false) : ''}${clientForm(`/clients/${id}/details`, input, faults, false)}
+<h2>Delete this client</h2><form method="post" action="/clients/${id}/delete" class="sheet"><p>Removes the scans, uploaded files, reports and fixes kept here. The website and its GitHub repository are not touched.</p>
+<div class="field"><label for="confirm">Type ${id} to confirm</label><input type="text" id="confirm" name="confirm" autocomplete="off" required></div><button class="plain danger">Delete client</button></form>`;
+
+const RESULT = { passed: 'Passed', failed: 'Failed', skipped: 'Not run' } as const;
+const checkWord = (c: Check) => `<span class="sev${c.result === 'failed' ? ' high' : ''}">${RESULT[c.result]}</span>`;
+
+export function fixesPage(id: string, fixes: Fix[], proposals: Proposal[], faults: string[]): string {
+  const ready = proposals.filter((p) => !p.blocked);
+  const blocked = proposals.filter((p) => p.blocked);
+  const field = (f: Proposal['fields'][number], n: number) =>
+    `<div class="field"><label for="f${n}-${f.name}">${esc(f.label)}${f.required ? '' : ' <span class="soft">(optional)</span>'}</label>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<input type="text" id="f${n}-${f.name}" name="${f.name}" maxlength="500"${f.required ? ' required' : ''}></div>`;
+  return `${note(faults)}<div class="actions"><form method="post" action="/clients/${id}/fixes/code"><button class="plain" data-busy="Getting the code">Get the latest code</button></form><p class="soft" style="margin:0">Fixes start from the main branch and the latest scan.</p></div>
+${fixes.length ? `<h2>Your fixes</h2><div class="wide"><table><thead><tr><th>Fix</th><th>Page</th><th>Checks</th><th>State</th></tr></thead><tbody>${fixes.map((f) => `<tr><td><a href="/clients/${id}/fixes/${f.name}">${esc(f.title)}</a></td><td>${esc(new URL(f.page).pathname)}</td><td>${f.checks.some((c) => c.result === 'failed') ? '<span class="sev high">Failed</span>' : f.checks.every((c) => c.result === 'skipped') ? 'Not run' : 'Passed'}</td><td>${f.pullRequest ? (f.pullRequest.opened ? 'Pull request opened' : 'Branch sent') : 'Waiting for you'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+<h2>Fixes you can make</h2>${ready.length ? `<div class="list two">${ready.map((p, n) => `<details><summary><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.what)}</p><form method="post" action="/clients/${id}/fixes"><input type="hidden" name="key" value="${esc(p.key)}">${p.fields.map((f) => field(f, n)).join('')}<button class="main" data-busy="Starting">Make this fix</button></form></div></details>`).join('')}</div>` : '<p>Nothing in the latest scan can be fixed automatically.</p>'}
+${blocked.length ? `<h2>Needs a developer</h2><div class="list two">${blocked.map((p) => `<details><summary><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.blocked!)}</p></div></details>`).join('')}</div>` : ''}`;
+}
+
+export const getCodePage = (id: string, repo: string, faults: string[]) => `${note(faults)}<section class="sheet"><h2 style="margin-top:0">Get the code</h2><p>${esc(APP_NAME)} copies ${esc(repo)} to this computer or server and looks for findings it can fix. Nothing is sent to GitHub until you approve a fix.</p>
+<p><b>Only do this for code you trust.</b> Checking a fix installs the site’s packages and runs its build and tests here.</p><form method="post" action="/clients/${id}/fixes/code"><button class="main" data-busy="Getting the code">Get the code</button></form></section>`;
+
+const diffHtml = (diff: string) => esc(diff).split('\n').map((l) => (/^\+(?!\+\+)/.test(l) ? `<span class="plus">${l}</span>` : /^-(?!--)/.test(l) ? `<span class="minus">${l}</span>` : l)).join('\n');
+
+export function fixPage(id: string, fix: Fix, faults: string[]): string {
+  const at = `/clients/${id}/fixes/${fix.name}`;
+  const failed = fix.checks.some((c) => c.result === 'failed');
+  const pr = fix.pullRequest;
+  const state = pr
+    ? `<h2 style="margin-top:0">${pr.opened ? 'Pull request opened' : 'Branch sent to GitHub'}</h2><p>${pr.opened ? 'Review and merge it on GitHub.' : 'Open the pull request with the link below.'} Once it is live, scan the site again and compare the scans to see what changed.</p><div class="actions"><a class="button main" href="${esc(pr.url)}" target="_blank" rel="noreferrer">${pr.opened ? 'Open pull request' : 'Create the pull request'}</a>${`<a class="button plain" href="/clients/${id}/compare">Compare scans</a>`}</div>`
+    : `<h2 style="margin-top:0">Ready for you to check</h2><p>Approving sends the branch <code>${esc(fix.branch)}</code> to GitHub and opens a pull request. It does not merge or publish anything.</p>${failed ? note(['A check failed. Read its output below before you approve.']) : ''}<div class="actions"><form method="post" action="${at}/approve"><button class="main" data-busy="Sending to GitHub">Approve and open pull request</button></form><form method="post" action="${at}/discard"><button class="plain danger">Discard</button></form></div>`;
+  return `<p><a href="/clients/${id}/fixes">All fixes</a></p>${note(faults)}<section class="sheet">${state}</section>
+<h2>${esc(fix.title)}</h2><p class="soft">${esc(fix.page)}</p><pre>${diffHtml(fix.diff)}</pre>
+<h2>Checks</h2><div class="list">${fix.checks.map((c) => `<details><summary>${checkWord(c)}<b>${esc(c.name)}</b><span></span></summary><div class="body"><pre>${esc(c.output || 'No output.')}</pre></div></details>`).join('')}</div>`;
+}
+
+export interface KeyState {
+  name: string;
+  label: string;
+  hint: string;
+  set: boolean;
+}
+
+export function settingsPage(keys: KeyState[], editable: boolean, faults: string[], saved: boolean): string {
+  return `<div class="narrow"><div class="head"><h1>Settings</h1></div>${note(faults)}${saved ? note(['Saved.'], false) : ''}
+<form method="post" action="/settings" class="sheet"><h2 style="margin-top:0">Keys</h2><p class="soft">${editable ? 'Kept in the .env file on this computer or server, and never shown again.' : 'This copy is hosted, so set these as environment variables in the hosting settings.'}</p>
+${keys.map((k) => `<div class="field"><label for="${k.name}">${esc(k.label)}</label><p class="hint">${k.hint} ${k.set ? '<b>Saved.</b>' : 'Not set.'}</p>${editable ? `<input type="password" id="${k.name}" name="${k.name}" autocomplete="off" placeholder="${k.set ? 'Leave empty to keep it' : ''}">` : `<code>${k.name}</code>`}</div>`).join('')}
+${editable ? '<button class="main">Save keys</button>' : ''}</form>
+<form method="post" action="/settings/password" class="sheet"><h2 style="margin-top:0">Password</h2>
+<div class="field"><label for="current">Current password</label><input type="password" id="current" name="current" autocomplete="current-password" required></div>
+<div class="field"><label for="next">New password</label><p class="hint">At least ${MIN_PASSWORD} characters.</p><input type="password" id="next" name="next" minlength="${MIN_PASSWORD}" autocomplete="new-password" required></div>
+<button class="plain">Change password</button></form></div>`;
+}

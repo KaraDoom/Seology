@@ -34,6 +34,10 @@ export interface ClientInput {
   competitors: string[];
   observedRankings: ObservedRanking[];
   permissionConfirmed: boolean;
+  /** Names and other words that must never be sent to an AI model. */
+  privateWords?: string[];
+  /** The site's GitHub repository, for fixes. */
+  repoUrl?: string;
 }
 
 export interface Hop {

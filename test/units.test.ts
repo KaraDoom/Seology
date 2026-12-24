@@ -4,12 +4,14 @@ import { describe, test } from 'node:test';
 import { findAddress, findPhones } from '../src/checks/business.ts';
 import { tidy } from '../src/checks/context.ts';
 import { containsAll, keywords } from '../src/checks/words.ts';
-import { checkInput, parseRanking, parseSite } from '../src/client.ts';
-import { dataDir, PROJECT_DIR } from '../src/config.ts';
+import { parseRanking, parseRepo, parseSite, readForm } from '../src/client.ts';
+import { dataDir, projectDir } from '../src/config.ts';
 import { readPage } from '../src/crawl/page.ts';
 import { isAction, isPrivateHost, normalizeUrl, sameAddress, sameSite } from '../src/crawl/url.ts';
 import { readAnswer } from '../src/speed.ts';
-import { clientInput } from './fake-site.ts';
+import type { ScanFile } from '../src/output.ts';
+import { compareScans } from '../src/compare.ts';
+import { problem } from '../src/checks/context.ts';
 
 const read = (body: string | Buffer, headers: Record<string, string> = {}) =>
   readPage(Buffer.from(body as string), new Headers({ 'content-type': 'text/html', ...headers }), 'https://example.com/dir/');
@@ -113,13 +115,19 @@ describe('client details', () => {
     assert.equal(parseRanking('boiler repair leeds', '2026-01-05'), null);
   });
   test('with mistakes are refused with a clear reason', () => {
-    assert.throws(() => checkInput({}), /siteUrl[\s\S]*city/);
-    const four = ['a.com', 'b.com', 'c.com', 'd.com'];
-    assert.throws(() => checkInput(clientInput('example.com', { competitors: four })), /at most 3/);
+    assert.match(readForm({}, '2026-01-05').faults.join('\n'), /website[\s\S]*city[\s\S]*permission/);
+    const good = { siteUrl: 'example.com', businessType: 'plumber', city: 'Leeds', permission: 'yes' };
+    assert.deepEqual(readForm(good, '2026-01-05').faults, []);
+    assert.match(readForm({ ...good, competitors: 'a.com\nb.com\nc.com\nd.com' }, '2026-01-05').faults.join(), /up to 3/);
+    assert.match(readForm({ ...good, repoUrl: 'https://evil.test/a/b' }, '2026-01-05').faults.join(), /GitHub address/);
+  });
+  test('accept only plain GitHub repository addresses', () => {
+    assert.deepEqual(parseRepo('https://github.com/a-b/site.web'), { owner: 'a-b', name: 'site.web' });
+    for (const bad of ['https://github.com/a/..', 'https://github.com/a/b/c', 'https://github.com/--upload-pack=x/b', 'https://github.com.evil.test/a/b', 'git@github.com:a/b']) assert.equal(parseRepo(bad), null, bad);
   });
   test('cannot be saved inside the project folder', () => {
     const old = process.env.DATA_DIR;
-    process.env.DATA_DIR = path.join(PROJECT_DIR, 'data');
+    process.env.DATA_DIR = path.join(projectDir(), 'data');
     try {
       assert.throws(() => dataDir(), /outside the project/);
     } finally {
@@ -127,4 +135,20 @@ describe('client details', () => {
       else process.env.DATA_DIR = old;
     }
   });
+});
+
+test('a problem counts as fixed only when the new scan looked at the page again', () => {
+  const at = (path: string) => `https://example.com${path}`;
+  const file = (findings: ReturnType<typeof problem>[], read: string[]) => ({
+    coverage: { site: at('/'), stoppedEarly: null, knownPagesNotVisited: read.length < 3 ? [at('/c')] : [] },
+    pages: read.map((p) => ({ url: at(p), title: 'x', words: 5 })),
+    findings: [...findings, { check: 'titles', status: 'passed', url: at('/'), message: '', evidence: '', severity: null, confidence: 'high' }],
+  }) as unknown as ScanFile;
+  const title = (path: string) => problem('titles', at(path), 'medium', 'high', 'No title.', 'none');
+  const result = compareScans(file([title('/a'), title('/b'), title('/c')], ['/a', '/b', '/c']), file([title('/b'), title('/d')], ['/a', '/b']));
+  const urls = (list: { url: string }[]) => list.map((f) => f.url);
+  assert.deepEqual(urls(result.fixed), [at('/a')]);
+  assert.deepEqual(urls(result.still), [at('/b')]);
+  assert.deepEqual(urls(result.added), [at('/d')]);
+  assert.deepEqual(result.unknown.map((u) => u.finding.url), [at('/c')]);
 });

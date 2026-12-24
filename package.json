@@ -7,13 +7,14 @@
     "node": ">=26"
   },
   "scripts": {
-    "new": "node src/cli.ts new",
-    "scan": "node src/cli.ts scan",
-    "test": "node --test \"test/*.test.ts\"",
+    "start": "node src/web/server.ts",
     "demo": "node test/demo.ts",
+    "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@babel/parser": "^8.1.9",
+    "@netlify/blobs": "^8.1.2",
     "parse5": "^8.1.1",
     "robots-parser": "^3.1.2"
   },

@@ -46,8 +46,8 @@ export const structuredData: Check = {
 
 const PHONE = /(?<![\d.,/-])(?:\+|\(?0|\(?[1-9])[\d\s().\u00a0-]{8,18}\d(?![\d/])/g;
 const DATE_LIKE = /^\d{4}\s*-\s*\d{4}\b|^\d{1,4}[.-]\d{1,2}[.-]\d{2,4}\b/;
-const STREET = /\b\d{1,5}[A-Za-z]?,?\s+(?:[A-Z][\w'’.-]*\s+){1,4}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Court|Ct|Place|Pl|Square|Sq|Highway|Hwy|Parkway|Pkwy|Close|Crescent|Terrace|Quay|Parade)\b/;
-const POSTCODE = /\b(?:[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}|[A-Z]\d[A-Z] \d[A-Z]\d|[A-Z]{2},? \d{5}(?:-\d{4})?)\b/;
+export const STREET = /\b\d{1,5}[A-Za-z]?,?\s+(?:[A-Z][\w'’.-]*\s+){1,4}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Court|Ct|Place|Pl|Square|Sq|Highway|Hwy|Parkway|Pkwy|Close|Crescent|Terrace|Quay|Parade)\b/;
+export const POSTCODE = /\b(?:[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}|[A-Z]\d[A-Z] \d[A-Z]\d|[A-Z]{2},? \d{5}(?:-\d{4})?)\b/;
 
 export function findPhones(text: string): string[] {
   return [...text.matchAll(PHONE)].map((m) => m[0].trim()).filter((p) => {

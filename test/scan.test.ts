@@ -5,7 +5,6 @@ import { runChecks } from '../src/checks/index.ts';
 import type { CrawlLimits } from '../src/config.ts';
 import { crawl } from '../src/crawl/crawler.ts';
 import type { ScanFile } from '../src/output.ts';
-import { summary } from '../src/output.ts';
 import { scan } from '../src/scan.ts';
 import type { Finding } from '../src/types.ts';
 import { clientInput, FAULTY, filler, HEALTHY, html, RIVAL, serve, type FakeSite, type Routes } from './fake-site.ts';
@@ -106,8 +105,8 @@ describe('a site with faults', () => {
       assert.equal(f.confidence === null, f.status === 'not_checked');
     }
   });
-  test('the summary lists what was not checked', () => {
-    assert.match(summary(result.scan, result.ctx), /NOT CHECKED[\s\S]*Google Business Profile/);
+  test('always lists what this tool cannot see', () => {
+    assert.ok(result.scan.findings.some((f) => f.status === 'not_checked' && /Google Business Profile/.test(f.message + f.evidence)));
   });
 });
 

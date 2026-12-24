@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** The product name. Change it here and it changes everywhere the tool shows it. */
 export const APP_NAME = 'Seology';
@@ -9,7 +10,7 @@ export const APP_VERSION = '0.1.0';
 export const BOT_NAME = `${APP_NAME}Bot`;
 export const USER_AGENT = `${BOT_NAME}/${APP_VERSION} (SEO audit tool)`;
 
-export const PROJECT_DIR = path.resolve(import.meta.dirname, '..');
+export const projectDir = () => fileURLToPath(new URL('..', import.meta.url));
 
 export interface CrawlLimits {
   maxPages: number;
@@ -52,7 +53,7 @@ export const THRESHOLDS = {
 /** Where client data is saved. Refuses any folder inside this project, so it cannot reach git. */
 export function dataDir(): string {
   const dir = path.resolve(process.env.DATA_DIR || path.join(homedir(), `${APP_NAME}Data`));
-  const fromProject = path.relative(PROJECT_DIR, dir);
+  const fromProject = path.relative(projectDir(), dir);
   const inside = fromProject === '' || (!fromProject.startsWith('..') && !path.isAbsolute(fromProject));
   if (inside) {
     throw new Error(`Client data must be saved outside the project folder, but DATA_DIR points to ${dir}`);

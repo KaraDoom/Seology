@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module';
+import robotsParser from 'robots-parser';
 import type { RobotsInfo } from '../types.ts';
 import type { Fetcher } from './fetcher.ts';
 
@@ -8,7 +8,7 @@ interface Rules {
   getSitemaps(): string[];
 }
 // The package is CommonJS and its types describe a different export shape.
-const parse = createRequire(import.meta.url)('robots-parser') as (url: string, text: string) => Rules;
+const parse = robotsParser as unknown as (url: string, text: string) => Rules;
 
 /** Google ignores anything after this many bytes. */
 const MAX_BYTES = 500 * 1024;

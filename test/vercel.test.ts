@@ -11,7 +11,7 @@ import { fakeBlobs } from './fake-blobs.ts';
 import { clientInput, FAULTY, HEALTHY, serve, type FakeSite } from './fake-site.ts';
 import { MemoryStore } from './memory-store.ts';
 
-const names = ['BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SETUP_CODE'];
+const names = ['BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SETUP_CODE', 'CRON_SECRET', 'VERCEL_PROJECT_PRODUCTION_URL'];
 const old = names.map((n) => process.env[n]);
 let blobs: ReturnType<typeof fakeBlobs>;
 let server: Server;
@@ -78,6 +78,26 @@ test('Vercel: says which storage to connect, then sets up, scans and shows the r
   assert.match((await open(at)).html, /Scan again/);
   assert.ok(blobs.count.lists <= 4);
   assert.equal((await open('/')).status, 200);
+});
+
+test('Vercel: the daily call scans what is due, and nobody else can make it', async () => {
+  const id = `localhost-${new URL(site.origin).port}`;
+  const daily = (secret: string, at = '/cron') => fetch(base + at, { headers: { authorization: `Bearer ${secret}` } });
+  assert.equal((await daily('undefined')).status, 401, 'off while there is no secret');
+  assert.match((await open(`/clients/${id}/details`)).html, /Needs CRON_SECRET/);
+  process.env.CRON_SECRET = 'a long secret';
+  assert.equal((await daily('a guess')).status, 401);
+  assert.equal((await daily('a guess', `/cron?id=${id}`)).status, 401);
+
+  await open(`/clients/${id}/details`, { businessType: 'plumber', city: 'Leeds', permission: 'yes', scanEvery: 'week' });
+  assert.equal(await (await daily('a long secret')).text(), '0 started, 0 failed', 'it was scanned today');
+  for (const name of [...blobs.files.keys()].filter((k) => k.startsWith(`clients/${id}/scans/`))) blobs.files.delete(name);
+  blobs.count.writes = 0;
+  assert.equal(await (await daily('a long secret')).text(), '1 started, 0 failed');
+  assert.equal(await (await daily('a long secret', `/cron?id=${id}`)).text(), 'Nothing to do', 'a second call does not scan twice');
+  while (!/"status":"done"/.test((await open(`/clients/${id}/jobs/scan`)).html)) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(blobs.count.writes <= 5, `${blobs.count.writes} writes for one scan`);
+  assert.ok([...blobs.files.keys()].some((k) => k.startsWith(`clients/${id}/scans/`)));
 });
 
 test('Vercel Blob: keeps, replaces, lists and deletes files', async () => {

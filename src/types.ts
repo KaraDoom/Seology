@@ -38,6 +38,8 @@ export interface ClientInput {
   privateWords?: string[];
   /** The site's GitHub repository, for fixes. */
   repoUrl?: string;
+  /** Scans by itself this often. */
+  scanEvery?: 'week' | 'month';
 }
 
 export interface Hop {

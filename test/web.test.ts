@@ -151,7 +151,7 @@ describe('the web app on a PC or VPS', () => {
   });
 });
 
-test('a hosted copy starts work elsewhere, shows no key fields and says fixes are missing', async () => {
+test('a hosted copy starts work elsewhere and shows no key fields', async () => {
   const store = new MemoryStore();
   const started: string[] = [];
   const options = { store, start: async (kind: string, id: string) => void started.push(`${kind} ${id}`), saveKeys: null, workDir: null };
@@ -168,7 +168,7 @@ test('a hosted copy starts work elsewhere, shows no key fields and says fixes ar
   await open(app, '/clients/example-com/scan', cookie, {});
   assert.deepEqual(started, ['scan example-com'], 'a second click does not start a second scan');
   assert.match(await (await open(app, '/clients/example-com', cookie)).text(), /data-job/);
-  assert.match(await (await open(app, '/clients/example-com/fixes', cookie)).text(), /Not available on this copy/);
+  assert.match(await (await open(app, '/clients/example-com/fixes', cookie)).text(), /Next\.js on GitHub/);
   assert.doesNotMatch(await (await open(app, '/settings', cookie)).text(), /name="GEMINI_API_KEY"/);
   const auth = new Auth(store);
   assert.notEqual(await auth.jobPass('scan example-com'), await auth.jobPass('scan other-com'));

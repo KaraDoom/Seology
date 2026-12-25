@@ -33,6 +33,31 @@ export interface Proposal {
   make(answers: Record<string, string>): Changes;
 }
 
+const TITLE_FIELD: Field = { name: 'value', label: 'New title', hint: 'Name the service and, where it fits, the place. About 60 characters or fewer.', required: true };
+const TEXT_FIELD: Field = { name: 'value', label: 'Description', hint: 'One or two true sentences about this page, up to about 155 characters.', required: true };
+const LINK_FIELD: Field = { name: 'value', label: 'Correct address', hint: 'A working page on this site, such as /contact', required: true };
+export const FIELDS = { title: TITLE_FIELD, description: TEXT_FIELD, link: LINK_FIELD };
+
+/** Pages that need another title or description, whoever builds the site. */
+export function wordless(scan: ScanFile): { titles: ScannedPage[]; descriptions: ScannedPage[] } {
+  const shown = scan.pages.filter((p) => p.status === 200 && p.words !== null && p.noindex === false);
+  const found = (check: string) => scan.findings.filter((f) => f.status === 'problem' && f.check === check);
+  const twice = (value: string | null, of: (p: ScannedPage) => string | null) => value !== null && shown.filter((p) => of(p)?.toLowerCase() === value.toLowerCase()).length > 1;
+  const flagged = new Set(found('titles').map((f) => f.url));
+  return {
+    titles: shown.filter((x) => flagged.has(x.url) || twice(x.title, (y) => y.title)),
+    descriptions: found('descriptions').length ? shown.filter((x) => !isUtilityPage(x.url) && (!x.description || twice(x.description, (y) => y.description))) : [],
+  };
+}
+
+/** The new target of a broken link: a page on this site that worked in the last scan. */
+export function workingPage(to: string, scan: ScanFile): string {
+  const home = scan.coverage.site;
+  if (!to.startsWith('/') || to.startsWith('//')) throw new Error('Enter an address on this site that starts with /.');
+  if (!scan.pages.some((p) => p.status === 200 && URL.canParse(to, home) && sameAddress(p.url, new URL(to, home).href))) throw new Error(`${to} is not a working page in the last scan. Choose a page that works.`);
+  return to;
+}
+
 const GENERATED = (file: string) => `${file} makes this file with code, so it needs a developer.`;
 
 export function propose(site: NextSite, scan: ScanFile): Proposal[] {
@@ -105,18 +130,9 @@ export function propose(site: NextSite, scan: ScanFile): Proposal[] {
   }
 
   // Titles and descriptions
-  const titleField: Field = { name: 'value', label: 'New title', hint: 'Name the service and, where it fits, the place. About 60 characters or fewer.', required: true };
-  const twice = (value: string | null, of: (p: ScannedPage) => string | null) => value !== null && shown.filter((p) => of(p)?.toLowerCase() === value.toLowerCase()).length > 1;
-  const flagged = new Set(of('titles').map((f) => f.url));
-  for (const p of shown.filter((x) => flagged.has(x.url) || twice(x.title, (y) => y.title))) {
-    meta('titles', p.url, p.title ? `Change the title “${p.title}”` : 'Add a title', ['title'], titleField, 'Sets the title you enter.');
-  }
-  if (of('descriptions').length) {
-    const field: Field = { name: 'value', label: 'Description', hint: 'One or two true sentences about this page, up to about 155 characters.', required: true };
-    for (const p of shown.filter((x) => !isUtilityPage(x.url) && (!x.description || twice(x.description, (y) => y.description)))) {
-      meta('descriptions', p.url, p.description ? 'Change the shared description' : 'Add a description', ['description'], field, 'Sets the description you enter.');
-    }
-  }
+  const { titles, descriptions } = wordless(scan);
+  for (const p of titles) meta('titles', p.url, p.title ? `Change the title “${p.title}”` : 'Add a title', ['title'], FIELDS.title, 'Sets the title you enter.');
+  for (const p of descriptions) meta('descriptions', p.url, p.description ? 'Change the shared description' : 'Add a description', ['description'], FIELDS.description, 'Sets the description you enter.');
 
   // Main headings
   for (const f of of('headings')) {
@@ -131,14 +147,11 @@ export function propose(site: NextSite, scan: ScanFile): Proposal[] {
   for (const f of of('broken_links')) {
     const places = linksTo(site, f.url, home);
     add('broken_links', f.url, 'Replace a broken link', `Changes ${places.length === 1 ? 'the link' : `${places.length} links`} in ${[...new Set(places.map((p) => p.file))].join(', ')}.`, (answers) => {
-      const to = answers.value!;
-      const known = scan.pages.some((p) => p.status === 200 && URL.canParse(to, home) && sameAddress(p.url, new URL(to, home).href));
-      if (!to.startsWith('/') || to.startsWith('//')) throw new Error('Enter an address on this site that starts with /.');
-      if (!known) throw new Error(`${to} is not a working page in the last scan. Choose a page that works.`);
+      const to = workingPage(answers.value!, scan);
       return new Map([...Map.groupBy(linksTo(site, f.url, home), (p) => p.file)].map(([file, all]) =>
         [file, applyEdits(site.read(file), all.map((p) => ({ start: p.start, end: p.end, text: JSON.stringify(to) })), file)]));
     }, {
-      fields: [{ name: 'value', label: 'Correct address', hint: 'A working page on this site, such as /contact', required: true }],
+      fields: [FIELDS.link],
       blocked: places.length ? null : 'The link was not found as plain text in the code. It may come from a content system.',
     });
   }

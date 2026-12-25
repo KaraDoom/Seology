@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { problem } from '../src/checks/context.ts';
+import { noData } from '../src/data/import.ts';
 import { buildSections } from '../src/data/sections.ts';
 import { buildRequest, estimate, rewrite, type Ask } from '../src/report/ai.ts';
 import { freeReport, paidReport, type Report } from '../src/report/html.ts';
@@ -25,7 +26,7 @@ function report(findings = FINDINGS, more: Partial<Report> = {}): Report {
     createdAt: '2026-01-05T10:00:00Z', scannedAt: '2026-01-05T10:00:00Z', approvedAt: null, site: SITE, pagesRead: 9,
     input: clientInput(SITE, { competitors: ['https://rival.test/'], observedRankings: [{ search: 'plumber leeds', position: 14, date: '2026-01-04' }] }),
     problems: groupProblems(findings), passed: [], notChecked: [],
-    sections: buildSections({ queries: null, pages: null, visits: null, ads: null, files: [] }, SITE), ai: null, ...more,
+    sections: buildSections(noData(), SITE), ai: null, ...more,
   };
 }
 

@@ -1,17 +1,21 @@
 import { APP_NAME } from '../config.ts';
 import { deleteClient, importsPrefix, isClientId, isStamp, listClients, listReports, listScans, loadClient, loadReport, loadScan, clientId, readForm, saveClient, saveReport } from '../client.ts';
 import { compareScans } from '../compare.ts';
+import { findingsCsv } from '../data/csv.ts';
 import { importData } from '../data/import.ts';
 import { buildSections } from '../data/sections.ts';
-import { Clone, deleteClones, deleteFix, isFixName, listFixes, loadFix, proposalsFor, readAnswers, saveFix, type GitHubOptions } from '../fixes/engine.ts';
+import { Clone, deleteClones, deleteFix, isFixName, listFixes, loadFix, proposalsFor, readAnswers, saveFix, type GitHubOptions, type Workspace } from '../fixes/engine.ts';
+import { HostedRepo } from '../fixes/hosted.ts';
 import { claimJob, failJob, JOB_KINDS, makeReport, readJob, runJob, type JobKind } from '../job.ts';
 import { aiModel, buildRequest, estimate } from '../report/ai.ts';
 import { freeReport, paidReport } from '../report/html.ts';
 import { approve, buildReport, wordingFaults } from '../report/report.ts';
 import type { Store } from '../store.ts';
+import { history } from '../summary.ts';
 import type { ClientInput } from '../types.ts';
 import { CSS, JS } from './assets.ts';
 import { Auth, MIN_PASSWORD, same } from './auth.ts';
+import { clientsPage, competitorsPage, overviewPage, pagesPage } from './dashboard.ts';
 import * as view from './views.ts';
 
 export interface AppOptions {
@@ -22,7 +26,7 @@ export interface AppOptions {
   start: (kind: 'scan' | 'report', id: string, origin: string) => Promise<void>;
   /** Saves keys. null where keys come from the hosting settings. */
   saveKeys: ((keys: Record<string, string>) => Promise<void>) | null;
-  /** Folder for copies of client repositories. null where fixes cannot run. */
+  /** Folder for clones of client repositories. null where fixes go through GitHub alone, without building the site. */
   workDir: string | null;
   github?: GitHubOptions;
 }
@@ -54,8 +58,8 @@ class NotFound extends Error {}
 export function createApp(options: AppOptions): App {
   const { store } = options;
   const auth = new Auth(store);
-  const page = (title: string, body: string, status = 200, loggedIn = true) => reply(view.layout(title, body, loggedIn), status);
-  const problemPage = (title: string, words: string, status: number, loggedIn = false) => page(title, view.message(title, words), status, loggedIn);
+  const page = (title: string, body: string, status = 200, place: view.Place = { at: 'clients' }) => reply(view.layout(title, body, place), status);
+  const problemPage = (title: string, words: string, status: number) => page(title, view.message(title, words), status, null);
 
   async function handle(req: Request, address: string): Promise<Response> {
     const url = new URL(req.url);
@@ -79,10 +83,10 @@ export function createApp(options: AppOptions): App {
     if (url.pathname === '/setup') return go('/');
     if (url.pathname === '/login') {
       if (loggedIn) return go('/');
-      if (!post) return page('Log in', view.loginPage(), 200, false);
+      if (!post) return page('Log in', view.loginPage(), 200, null);
       const form = await fields(req);
       const result = await auth.login(form.password ?? '', address);
-      return result.ok ? go('/', { 'set-cookie': await auth.cookie(secure) }) : page('Log in', view.loginPage([result.reason]), 401, false);
+      return result.ok ? go('/', { 'set-cookie': await auth.cookie(secure) }) : page('Log in', view.loginPage([result.reason]), 401, null);
     }
     if (!loggedIn) return go('/login');
     if (url.pathname === '/logout' && post) return go('/login', { 'set-cookie': auth.clearCookie() });
@@ -107,24 +111,23 @@ export function createApp(options: AppOptions): App {
   async function setup(req: Request, url: URL, post: boolean, secure: boolean): Promise<Response> {
     if (url.pathname !== '/setup') return go('/setup');
     if (!options.setupCode) return problemPage('Not set up yet', 'Set SETUP_CODE in the hosting settings to a long random text, then open this page again.', 503);
-    if (!post) return page('Set up', view.setupPage([], url.searchParams.get('code') ?? ''), 200, false);
+    if (!post) return page('Set up', view.setupPage([], url.searchParams.get('code') ?? ''), 200, null);
     const form = await fields(req);
     const faults: string[] = [];
     if (!same(form.code?.trim() ?? '', options.setupCode)) faults.push('The setup code is not right.');
     if ((form.password ?? '').length < MIN_PASSWORD) faults.push(`Choose a password of at least ${MIN_PASSWORD} characters.`);
-    if (faults.length) return page('Set up', view.setupPage(faults), 400, false);
+    if (faults.length) return page('Set up', view.setupPage(faults), 400, null);
     await auth.setPassword(form.password!);
     return go('/', { 'set-cookie': await auth.cookie(secure) });
   }
 
   async function home(): Promise<Response> {
     const rows = await Promise.all((await listClients(store)).map(async (id) => {
-      const [input, job, [latest]] = await Promise.all([loadClient(store, id), readJob(store, id, 'scan'), listScans(store, id)]);
-      const scan = latest ? await loadScan(store, id, latest) : null;
-      const report = scan && buildReport(scan, { queries: null, pages: null, visits: null, ads: null, files: [] });
-      return input && { id, input, job, scan: report && { date: report.scannedAt, problems: report.problems, passed: report.passed } };
+      const [input, job, past] = await Promise.all([loadClient(store, id), readJob(store, id, 'scan'), listScans(store, id).then((scans) => history(store, id, scans))]);
+      return input && { id, input, running: job?.status === 'running', past };
     }));
-    return page('Clients', view.clientsPage(rows.filter((r) => r !== null)));
+    const clients = rows.filter((r) => r !== null);
+    return page('Clients', clients.length ? `<div class="head"><h1>Clients</h1><a class="button main" href="/new">Add client</a></div>${clientsPage(clients)}` : view.noClients());
   }
 
   async function add(req: Request, post: boolean): Promise<Response> {
@@ -150,7 +153,7 @@ export function createApp(options: AppOptions): App {
       }
     }
     const keys = KEYS.map((k) => ({ ...k, set: Boolean(process.env[k.name]) }));
-    return page('Settings', view.settingsPage(keys, options.saveKeys !== null, faults, url.searchParams.has('saved')), faults.length ? 400 : 200);
+    return page('Settings', view.settingsPage(keys, options.saveKeys !== null, faults, url.searchParams.has('saved')), faults.length ? 400 : 200, { at: 'settings' });
   }
 
   async function changePassword(req: Request, address: string, secure: boolean): Promise<Response> {
@@ -165,9 +168,12 @@ export function createApp(options: AppOptions): App {
 
   async function client(req: Request, url: URL, post: boolean, id: string, input: ClientInput, [tab = '', name = '', action = '']: string[]): Promise<Response> {
     const at = `/clients/${id}`;
-    const show = (which: Parameters<typeof view.clientPage>[2], body: string, faults: string[] = [], button = '') => page(view.host(input.siteUrl), view.clientPage(id, input, which, body, button), faults.length ? 400 : 200);
     const scans = await listScans(store, id);
     const latest = scans[0] ? await loadScan(store, id, scans[0]) : null;
+    const counts = latest ? { '/pages': latest.pages.length } : {};
+    const show = (which: view.Tab, body: string, faults: string[] = [], button = '') =>
+      page(view.host(input.siteUrl), view.clientHead(input, button) + body, faults.length ? 400 : 200, { at: 'client', id, name: view.host(input.siteUrl), tab: which, counts });
+    const unscanned = '<section class="card"><h2>Not scanned yet</h2><p>Scan the site first. A scan reads up to 100 pages and takes a few minutes.</p></section>';
     const running = async (kind: JobKind) => {
       const job = await readJob(store, id, kind);
       return { page: job?.status === 'running' ? view.progress(id, job, kind, store.metered ? 10_000 : 1500) : null, failed: job?.status === 'failed' ? [job.error ?? 'It did not finish.'] : [] };
@@ -181,8 +187,18 @@ export function createApp(options: AppOptions): App {
       case 'GET ': {
         const job = await running('scan');
         if (job.page) return show('', job.page);
-        const body = latest ? view.findingsPage(id, latest, buildReport({ ...latest, input }, await importData(store, importsPrefix(id), latest.coverage.site)), scans) : '<p>This site has not been scanned yet. A scan of 100 pages takes a few minutes.</p>';
-        return show('', view.note(job.failed) + body, [], view.scanButton(id, !latest));
+        if (!latest) return show('', view.note(job.failed) + unscanned, [], view.scanButton(id, true));
+        const [data, past] = await Promise.all([importData(store, importsPrefix(id), latest.coverage.site), history(store, id, scans)]);
+        return show('', view.note(job.failed) + overviewPage(id, latest, buildReport({ ...latest, input }, data), past, data), [], view.scanButton(id, false));
+      }
+      case 'GET pages':
+        return show('/pages', latest ? pagesPage(id, latest, buildReport(latest, NO_DATA)) : unscanned);
+      case 'GET competitors':
+        return show('/competitors', latest ? competitorsPage(id, latest) : unscanned);
+      case 'GET export': {
+        if (!latest || (name !== 'findings.csv' && name !== 'findings.json')) throw new NotFound();
+        const csv = name === 'findings.csv';
+        return reply(csv ? findingsCsv(latest.findings) : JSON.stringify(latest, null, 2), 200, csv ? 'text/csv; charset=utf-8' : 'application/json', { 'content-disposition': `attachment; filename="${id}-${name}"` });
       }
       case 'POST scan':
         await begin('scan');
@@ -295,14 +311,17 @@ export function createApp(options: AppOptions): App {
     }
 
     async function fixes(): Promise<Response> {
-      if (!options.workDir) return show('/fixes', '<section class="sheet"><h2 style="margin-top:0">Not available on this copy</h2><p>Fixes need Git and room to build the client’s site, which this kind of hosting does not offer. Run the tool on your PC or a VPS to use them. Everything else works here.</p></section>');
       if (!input.repoUrl) return show('/fixes', `<section class="sheet"><h2 style="margin-top:0">Add the repository</h2><p>Fixes work on Next.js sites kept on GitHub. Add the address of the client’s repository first.</p><a class="button main" href="${at}/details">Open details</a></section>`);
-      const clone = new Clone(options.workDir, id, input.repoUrl, options.github);
+      const { workDir } = options;
+      const clone: Workspace = workDir ? new Clone(workDir, id, input.repoUrl, options.github) : new HostedRepo(store, id, input.repoUrl, options.github);
       const busy = await running('fix');
       if (busy.page && (post || !name)) return post ? go(`${at}/fixes`) : show('/fixes', busy.page);
-      // Git work takes a while, so it carries on after the answer is sent. This only happens on a PC or VPS.
       const work = async (task: (log: (line: string) => void) => Promise<void>) => {
-        if (await claimJob(store, id, 'fix')) void runJob(store, id, 'fix', task);
+        if (await claimJob(store, id, 'fix')) {
+          const done = runJob(store, id, 'fix', task);
+          // Building takes minutes, so on a PC or VPS it carries on after the answer is sent. Without it this takes seconds.
+          if (!workDir) await done;
+        }
         return go(`${at}/fixes`);
       };
 
@@ -310,25 +329,25 @@ export function createApp(options: AppOptions): App {
         return work(async (log) => {
           log(`Getting the code of ${input.repoUrl}`);
           await clone.refresh();
-          clone.site();
+          await clone.site();
         });
       }
-      const list = (faults: string[]) => {
+      const list = async (faults: string[]) => {
         if (!latest) return show('/fixes', '<p>Scan the site first. Fixes are based on the latest scan.</p>');
-        if (!clone.exists()) return show('/fixes', view.getCodePage(id, input.repoUrl!, faults), post ? faults : []);
-        return listFixes(store, id).then((made) => {
-          try {
-            return show('/fixes', view.fixesPage(id, made, proposalsFor(clone, latest), faults), post ? faults : []);
-          } catch (err) {
-            return show('/fixes', view.getCodePage(id, input.repoUrl!, [text(err)]));
-          }
-        });
+        const failed = post ? faults : [];
+        if (!(await clone.exists())) return show('/fixes', view.getCodePage(id, input.repoUrl!, faults, workDir !== null), failed);
+        const made = await listFixes(store, id);
+        try {
+          return show('/fixes', view.fixesPage(id, made, await proposalsFor(clone, latest), faults), failed);
+        } catch (err) {
+          return show('/fixes', view.getCodePage(id, input.repoUrl!, [text(err)], workDir !== null));
+        }
       };
       if (!name) {
         if (!post) return list(busy.failed);
-        if (!latest || !clone.exists()) return go(`${at}/fixes`);
+        if (!latest || !(await clone.exists())) return go(`${at}/fixes`);
         const form = await fields(req);
-        const proposal = proposalsFor(clone, latest).find((p) => p.key === form.key);
+        const proposal = (await proposalsFor(clone, latest)).find((p) => p.key === form.key);
         if (!proposal) return list(['That fix is no longer needed.']);
         try {
           const answers = readAnswers(proposal, form);
@@ -376,6 +395,7 @@ export function createApp(options: AppOptions): App {
   };
 }
 
+const NO_DATA = { queries: null, pages: null, visits: null, ads: null, files: [] };
 const today = () => new Date().toISOString().slice(0, 10);
 
 async function fields(req: Request): Promise<Record<string, string>> {

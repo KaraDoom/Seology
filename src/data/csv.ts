@@ -1,3 +1,4 @@
+import type { Finding } from '../types.ts';
 export interface Table {
   /** Lower case column names. */
   columns: string[];
@@ -76,4 +77,15 @@ export function toNumber(text: string | undefined): number | null {
   else if (/^-?\d{1,3}(?:\.\d{3}){2,}$/.test(t)) t = t.replaceAll('.', '');
   const n = Number(t);
   return Number.isFinite(n) ? (percent ? n / 100 : n) : null;
+}
+
+/** Findings as a table for a spreadsheet. A cell that could run as a formula is made plain text. */
+export function findingsCsv(findings: Finding[]): string {
+  const cell = (value: string | null) => {
+    const text = value ?? '';
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
+  };
+  const rows = findings.map((f) => [f.status.replace('_', ' '), f.severity, f.confidence, f.check, f.url, f.message, f.evidence]);
+  // The mark at the start tells Excel that this is UTF-8.
+  return `\uFEFF${[['Status', 'Severity', 'Confidence', 'Check', 'URL', 'Finding', 'Evidence'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }

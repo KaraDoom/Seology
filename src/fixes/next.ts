@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const PAGE = /^page\.(?:tsx|jsx|ts|js)$/;
 const SOURCE = /\.(?:tsx|jsx|ts|js)$/;
-const SKIP = new Set(['node_modules', '.git', '.next', 'out', 'dist', 'build', 'coverage', '.vercel', '.netlify']);
+export const SKIP = new Set(['node_modules', '.git', '.next', 'out', 'dist', 'build', 'coverage', '.vercel', '.netlify']);
 
 export interface RouteFile {
   /** Relative to the repo, with forward slashes. */
@@ -13,14 +13,14 @@ export interface RouteFile {
   dynamic: boolean;
 }
 
-/** Read-only view of a cloned Next.js site. */
+/** Read-only view of the code of a Next.js site. */
 export class NextSite {
-  readonly root: string;
   #files: string[];
+  readonly read: (file: string) => string;
 
-  constructor(root: string) {
-    this.root = realpathSync(root);
-    this.#files = this.#scan('');
+  constructor(files: string[], read: (file: string) => string) {
+    this.#files = files;
+    this.read = read;
     let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
     try {
       pkg = JSON.parse(this.read('package.json')) as typeof pkg;
@@ -30,17 +30,18 @@ export class NextSite {
     if (!pkg.dependencies?.next && !pkg.devDependencies?.next) throw new Error('This is not a Next.js site, or Next.js is not at the top of the repository. Version 1 fixes only those.');
   }
 
-  /** Links to other places are left out, so nothing outside the clone is ever read or changed. */
-  #scan(dir: string): string[] {
-    return readdirSync(path.join(this.root, dir), { withFileTypes: true }).flatMap((e) => {
+  static fromFolder(folder: string): NextSite {
+    const root = realpathSync(folder);
+    // Links to other places are left out, so nothing outside the clone is ever read or changed.
+    const scan = (dir: string): string[] => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
       const file = dir ? `${dir}/${e.name}` : e.name;
-      if (e.isDirectory()) return SKIP.has(e.name) ? [] : this.#scan(file);
+      if (e.isDirectory()) return SKIP.has(e.name) ? [] : scan(file);
       return e.isFile() ? [file] : [];
     });
+    return new NextSite(scan(''), (file) => readFileSync(path.join(root, file), 'utf8'));
   }
 
   has = (file: string) => this.#files.includes(file);
-  read = (file: string) => readFileSync(path.join(this.root, file), 'utf8');
   /** Code that can hold links and images. Tests and settings are left alone. */
   sources = () => this.#files.filter((f) => SOURCE.test(f) && !/\.d\.ts$|\.(?:test|spec|config|stories)\.|(?:^|\/)(?:__tests__|tests?|e2e|cypress)\//.test(f));
 

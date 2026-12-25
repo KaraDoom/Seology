@@ -1,5 +1,4 @@
 import { APP_NAME, LIMITS } from '../config.ts';
-import { TITLES } from '../checks/index.ts';
 import { plural } from '../checks/context.ts';
 import { rankingText } from '../client.ts';
 import type { Comparison } from '../compare.ts';
@@ -8,19 +7,46 @@ import type { Section } from '../data/sections.ts';
 import type { Check, Fix } from '../fixes/engine.ts';
 import type { Proposal } from '../fixes/proposals.ts';
 import type { Job, JobKind } from '../job.ts';
-import type { ScanFile } from '../output.ts';
 import type { Estimate } from '../report/ai.ts';
-import { esc, route, routeHtml, verdict, type Report } from '../report/html.ts';
+import { esc, type Report } from '../report/html.ts';
 import type { Problem } from '../report/problems.ts';
-import type { ClientInput, Finding, Severity } from '../types.ts';
+import type { ClientInput } from '../types.ts';
 import { MIN_PASSWORD } from './auth.ts';
+import { dataCharts } from './dashboard.ts';
 
-const SEVERITY: Record<Severity, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
 export const host = (url: string) => new URL(url).host.replace(/^www\./, '');
 export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const stampDate = (stamp: string) => when(`${stamp.slice(0, 10)}T${stamp.slice(11).replaceAll('-', ':')}Z`);
 
-export function layout(title: string, body: string, loggedIn = true): string {
+const ICONS = {
+  // From Lucide (https://lucide.dev), ISC License.
+  clients: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+  settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+  '': '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  '/pages': '<path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/>',
+  '/data': '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
+  '/competitors': '<path d="m13 19 6-6"/><path d="M14.5 17.5 3.586 6.586A2 2 0 0 1 3 5.172V3h2.172a2 2 0 0 1 1.414.586L17.5 14.5"/><path d="m14.828 6.172 2.586-2.586A2 2 0 0 1 18.828 3H21v2.172a2 2 0 0 1-.586 1.414l-2.586 2.586"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/><path d="m5 14 4 4"/><path d="m5 21-2-2"/><path d="M7.5 16.5 4 20"/>',
+  '/reports': '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  '/fixes': '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/>',
+  '/details': '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
+};
+const icon = (name: keyof typeof ICONS) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${ICONS[name]}</svg>`;
+
+const TABS = [['', 'Overview'], ['/pages', 'Pages'], ['/data', 'Google data'], ['/competitors', 'Competitors'], ['/reports', 'Reports'], ['/fixes', 'Fixes'], ['/details', 'Details']] as const;
+export type Tab = (typeof TABS)[number][0];
+
+/** Where you are, for the menu. null on pages for visitors who are not logged in. */
+export type Place = { at: 'clients' | 'settings' } | { at: 'client'; id: string; name: string; tab: Tab; counts: Partial<Record<Tab, number>> } | null;
+
+function menu(place: Place): string {
+  if (!place) return `<header class="plainbar"><a class="brand" href="/">${esc(APP_NAME)}</a></header>`;
+  const item = (href: string, name: string, art: keyof typeof ICONS, here: boolean, count?: number) => `<a href="${href}"${here ? ' aria-current="page"' : ''}>${icon(art)}<span>${name}</span>${count === undefined ? '' : `<small>${count}</small>`}</a>`;
+  const client = place.at === 'client'
+    ? `<p>${esc(place.name)}</p>${TABS.map(([path, name]) => item(`/clients/${place.id}${path}`, name, path, path === place.tab, place.counts[path])).join('')}` : '';
+  return `<header class="menu"><a class="brand" href="/">${esc(APP_NAME)}</a><nav aria-label="Main">${item('/', 'Clients', 'clients', place.at === 'clients')}${client}${item('/settings', 'Settings', 'settings', place.at === 'settings')}</nav><form method="post" action="/logout"><button>Log out</button></form></header>`;
+}
+
+export function layout(title: string, body: string, place: Place): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -31,8 +57,8 @@ export function layout(title: string, body: string, loggedIn = true): string {
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 </head>
-<body>
-<header class="bar"><div><a class="brand" href="/">${esc(APP_NAME)}</a>${loggedIn ? '<a href="/">Clients</a><a href="/settings">Settings</a><form method="post" action="/logout"><button>Log out</button></form>' : ''}</div></header>
+<body${place ? ' class="app"' : ''}>
+${menu(place)}
 <main>${body}</main>
 </body>
 </html>
@@ -54,29 +80,7 @@ export const setupPage = (faults: string[] = [], code = '') => `<div class="narr
 <div class="field"><label for="password">New password</label><p class="hint">At least ${MIN_PASSWORD} characters. A few unrelated words work well.</p><input type="password" id="password" name="password" minlength="${MIN_PASSWORD}" autocomplete="new-password" required></div>
 <button class="main">Save password</button></form></div>`;
 
-export interface ClientRow {
-  id: string;
-  input: ClientInput;
-  job: Job | null;
-  scan: { date: string; problems: Problem[]; passed: Finding[] } | null;
-}
-
-function inShort(scan: Parameters<typeof route>[0]): string {
-  const states = route(scan).map((s) => s.state);
-  return states.includes('stop') ? 'No' : states.includes('unsure') ? 'Not fully checked' : states.includes('some') ? 'Partly' : 'Yes';
-}
-
-export function clientsPage(rows: ClientRow[]): string {
-  const add = '<a class="button main" href="/new">Add client</a>';
-  if (!rows.length) {
-    return `<div class="sheet narrow"><h1>Add your first client</h1><p>Enter the website, the business and the searches that matter. ${esc(APP_NAME)} then reads the site and explains what may be holding it back.</p>${add}</div>`;
-  }
-  return `<div class="head"><h1>Clients</h1>${add}</div><div class="wide"><table><thead><tr><th>Site</th><th>Business</th><th>Can Google find it?</th><th class="num">Serious problems</th><th>Last scan</th></tr></thead><tbody>${rows.map((r) => {
-    const serious = r.scan?.problems.flatMap((p) => p.items).filter((i) => i.severity === 'critical' || i.severity === 'high').length;
-    const last = r.job?.status === 'running' ? 'Scanning now' : r.scan ? esc(when(r.scan.date)) : 'Not scanned yet';
-    return `<tr><td><a href="/clients/${r.id}">${esc(host(r.input.siteUrl))}</a></td><td>${esc(r.input.businessType)}, ${esc(r.input.city)}</td><td>${r.scan ? inShort(r.scan) : ''}</td><td class="num">${serious ?? ''}</td><td>${last}</td></tr>`;
-  }).join('')}</tbody></table></div>`;
-}
+export const noClients = () => `<div class="sheet narrow"><h1>Add your first client</h1><p>Enter the website, the business and the searches that matter. ${esc(APP_NAME)} then reads the site and explains what may be holding it back.</p><a class="button main" href="/new">Add client</a></div>`;
 
 export function clientForm(action: string, input: Partial<ClientInput>, faults: string[], isNew: boolean): string {
   const area = (name: string, label: string, hint: string, value: string[] = []) =>
@@ -95,12 +99,8 @@ ${text('repoUrl', 'GitHub repository', input.repoUrl, 'Only needed for fixes, su
 <button class="main">${isNew ? 'Add client' : 'Save'}</button></form>`;
 }
 
-const TABS = [['', 'Findings'], ['/data', 'Google data'], ['/reports', 'Reports'], ['/fixes', 'Fixes'], ['/details', 'Details']] as const;
-
-export function clientPage(id: string, input: ClientInput, tab: (typeof TABS)[number][0], body: string, action = ''): string {
-  return `<div class="head"><div><h1>${esc(host(input.siteUrl))}</h1><p class="soft">${esc(input.businessType)} in ${esc(input.city)}</p></div>${action}</div>
-<nav class="tabs" aria-label="Client">${TABS.map(([path, name]) => `<a href="/clients/${id}${path}"${path === tab ? ' aria-current="page"' : ''}>${name}</a>`).join('')}</nav>${body}`;
-}
+export const clientHead = (input: ClientInput, action = '') =>
+  `<div class="head"><div><h1>${esc(host(input.siteUrl))}</h1><p class="soft">${esc(input.businessType)} in ${esc(input.city)}</p></div>${action}</div>`;
 
 export const scanButton = (id: string, first: boolean) =>
   `<form method="post" action="/clients/${id}/scan"><button class="main" data-busy="Starting">${first ? 'Scan this site' : 'Scan again'}</button></form>`;
@@ -117,30 +117,16 @@ export const progress = (id: string, job: Job, kind: JobKind, waitMs: number) =>
 const found = (items: { url: string; message: string; evidence: string }[]) =>
   `<ul class="found">${items.map((i) => `<li>${esc(i.message)}<span>${esc(i.url)}</span><span>${esc(i.evidence)}</span></li>`).join('')}</ul>`;
 
-const row = (severity: string, word: string, title: string, right: string, body: string, open = false) =>
-  `<details${open ? ' open' : ''}><summary><span class="sev ${severity}">${word}</span><b>${esc(title)}</b><span class="soft small">${right}</span></summary><div class="body">${body}</div></details>`;
-
-export function findingsPage(id: string, scan: ScanFile, report: Pick<Report, 'problems' | 'passed' | 'notChecked'>, scans: string[]): string {
-  const steps = route(report);
-  const { coverage } = scan;
-  const problems = report.problems.map((p, i) => row(p.severity, SEVERITY[p.severity], p.title, plural(p.items.length, 'place'),
-    `<p>${esc(p.explanation)}</p><p><b>Likely reason:</b> ${esc(p.likelyReason)}</p><p><b>What to do:</b> ${esc(p.action)}</p>${found(p.items)}`, i === 0)).join('');
-  const others = (list: Finding[], word: string) => [...Map.groupBy(list, (f) => f.check)]
-    .map(([check, all]) => row('', word, TITLES[check] ?? check, '', `<ul class="found">${all.map((f) => `<li>${esc(word === 'Passed' ? f.message : f.evidence)}<span>${esc(word === 'Passed' ? f.evidence : f.url)}</span></li>`).join('')}</ul>`)).join('');
-  return `${coverage.stoppedEarly ? note([`The scan ended early: ${coverage.stoppedEarly}`]) : ''}
-<section class="sheet"><h2 style="margin-top:0">Can Google find the site?</h2><p class="verdict">${verdict(steps)}</p>${routeHtml(steps)}</section>
-<p class="soft small" style="margin-top:12px">Scanned ${esc(when(scan.startedAt))}. ${plural(coverage.pagesRead, 'page')} read${coverage.knownPagesNotVisited.length ? `, ${coverage.knownPagesNotVisited.length} more not visited` : ''}.${scans.length > 1 ? ` <a href="/clients/${id}/compare">Compare with an earlier scan</a>` : ''}</p>
-<h2>What may be holding it back</h2>${problems ? `<div class="list">${problems}</div>` : '<p>The checks that could be made found nothing to fix.</p>'}
-<h2>Not checked</h2><p class="soft">These are open questions, not good news.</p><div class="list">${others(report.notChecked, 'Not checked')}</div>
-<h2>In order</h2>${report.passed.length ? `<div class="list">${others(report.passed, 'Passed')}</div>` : '<p>No check came back clean.</p>'}`;
-}
+const row = (severity: string, word: string, title: string, right: string, body: string) =>
+  `<details><summary><span class="sev">${severity ? `<i class="s-${severity}"></i>` : ''}${word}</span><b>${esc(title)}</b><span class="soft small">${right}</span></summary><div class="body">${body}</div></details>`;
 
 export function comparePage(id: string, scans: string[], from: string, to: string, c: Comparison): string {
   const pick = (name: string, label: string, chosen: string) =>
     `<div><label for="${name}">${label}</label><select id="${name}" name="${name}">${scans.map((s) => `<option value="${s}"${s === chosen ? ' selected' : ''}>${esc(stampDate(s))}</option>`).join('')}</select></div>`;
   const group = (title: string, empty: string, items: { url: string; message: string; evidence: string }[]) =>
-    `<h2>${title} (${items.length})</h2>${items.length ? `<div class="sheet">${found(items)}</div>` : `<p class="soft">${empty}</p>`}`;
-  return `<p><a href="/clients/${id}">Back to findings</a></p><form class="sheet actions" method="get">${pick('from', 'Before', from)}${pick('to', 'After', to)}<button class="plain" style="align-self:flex-end">Compare</button></form>
+    `<h2 id="${title.toLowerCase().replaceAll(' ', '-')}">${title} (${items.length})</h2>${items.length ? `<div class="sheet">${found(items)}</div>` : `<p class="soft">${empty}</p>`}`;
+  return `<p><a href="/clients/${id}">Back to the overview</a></p><form class="sheet actions" method="get">${pick('from', 'Before', from)}${pick('to', 'After', to)}<button class="plain" style="align-self:flex-end">Compare</button></form>
+<nav class="jump" aria-label="Results">${[['fixed', 'Fixed', c.fixed], ['new', 'New', c.added], ['still-there', 'Still there', c.still], ['cannot-tell', 'Cannot tell', c.unknown]].map(([at, name, list]) => `<a href="#${at}"><b>${list!.length}</b>${name}</a>`).join('')}</nav>
 ${group('Fixed', 'Nothing was fixed between these scans.', c.fixed)}
 ${group('New', 'No new problems.', c.added)}
 ${group('Still there', 'Nothing was left over.', c.still)}
@@ -148,17 +134,18 @@ ${group('Cannot tell', 'Every earlier problem was looked at again.', c.unknown.m
 }
 
 export function dataPage(id: string, data: ClientData, sections: Section[], faults: string[]): string {
+  const some = data.files.length > 0;
   const files = data.files.length ? `<div class="wide"><table><thead><tr><th>File</th><th>Read as</th><th></th></tr></thead><tbody>${data.files.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.use)}</td><td class="num"><form method="post" action="/clients/${id}/data/delete"><input type="hidden" name="name" value="${esc(f.name)}"><button class="plain danger" aria-label="Remove ${esc(f.name)}">Remove</button></form></td></tr>`).join('')}</tbody></table></div>` : '';
-  const table = (s: Section) => `<h2>${esc(s.title)}</h2>${s.skipped ? `<p class="soft">Skipped. ${esc(s.skipped)}</p>` : `${s.rows.length ? `<div class="wide"><table><thead><tr>${s.columns.map((c, i) => `<th${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${s.rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="num"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p>Nothing stood out.</p>'}<p class="soft small" style="margin-top:8px">${esc(s.note)}</p>`}`;
-  return `${note(faults)}<section class="sheet"><h2 style="margin-top:0">Add exports</h2>
+  const table = (s: Section) => `<h2 id="${s.id}">${esc(s.title)}</h2>${s.skipped ? `<p class="soft">Skipped. ${esc(s.skipped)}</p>` : `${s.rows.length ? `<div class="wide"><table data-sort><thead><tr>${s.columns.map((c, i) => `<th${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${s.rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="num"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p>Nothing stood out.</p>'}<p class="soft small" style="margin-top:8px">${esc(s.note)}</p>`}`;
+  return `${note(faults)}${dataCharts(data, sections)}<details class="card fold"${some && !faults.length ? '' : ' open'}><summary>${some ? 'Add or replace files' : 'Add exports'}</summary>
 <form method="post" action="/clients/${id}/data" enctype="multipart/form-data"><div class="field"><label for="files">CSV files</label><input type="file" id="files" name="files" accept=".csv,.tsv,.txt" multiple required></div>
 <div class="field"><label class="check"><input type="checkbox" name="previous" value="yes"><span>These cover an earlier period, to compare with</span></label></div>
 <button class="main" data-busy="Uploading">Upload</button></form>
 <details style="margin-top:20px"><summary>Where to find the files</summary>
 <p style="margin-top:12px"><b>Search Console:</b> open Performance, choose Compare for the dates, then Export and Download CSV. Unzip it and upload Queries.csv and Pages.csv.</p>
 <p><b>Analytics:</b> open Reports, Engagement, Landing page. Add Bounce rate if it is missing, then Share, Download and CSV. A file with the columns Page, Calls and Forms also works.</p>
-<p><b>Google Ads:</b> open the Search terms report, then Download and .csv.</p><p>Use English as the language of each account while exporting. The files stay here and are never sent to an AI.</p></details></section>
-${files ? `<h2>Files</h2>${files}` : ''}${sections.map(table).join('')}`;
+<p><b>Google Ads:</b> open the Search terms report, then Download and .csv.</p><p>Use English as the language of each account while exporting. The files stay here and are never sent to an AI.</p></details>
+${files}</details>${sections.map(table).join('')}`;
 }
 
 export interface ReportRow {
@@ -195,7 +182,7 @@ export const detailsPage = (id: string, input: ClientInput, faults: string[], sa
 <div class="field"><label for="confirm">Type ${id} to confirm</label><input type="text" id="confirm" name="confirm" autocomplete="off" required></div><button class="plain danger">Delete client</button></form>`;
 
 const RESULT = { passed: 'Passed', failed: 'Failed', skipped: 'Not run' } as const;
-const checkWord = (c: Check) => `<span class="sev${c.result === 'failed' ? ' high' : ''}">${RESULT[c.result]}</span>`;
+const checkWord = (c: Check) => `<span class="sev${c.result === 'failed' ? ' bad' : ''}">${RESULT[c.result]}</span>`;
 
 export function fixesPage(id: string, fixes: Fix[], proposals: Proposal[], faults: string[]): string {
   const ready = proposals.filter((p) => !p.blocked);
@@ -203,13 +190,13 @@ export function fixesPage(id: string, fixes: Fix[], proposals: Proposal[], fault
   const field = (f: Proposal['fields'][number], n: number) =>
     `<div class="field"><label for="f${n}-${f.name}">${esc(f.label)}${f.required ? '' : ' <span class="soft">(optional)</span>'}</label>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<input type="text" id="f${n}-${f.name}" name="${f.name}" maxlength="500"${f.required ? ' required' : ''}></div>`;
   return `${note(faults)}<div class="actions"><form method="post" action="/clients/${id}/fixes/code"><button class="plain" data-busy="Getting the code">Get the latest code</button></form><p class="soft" style="margin:0">Fixes start from the main branch and the latest scan.</p></div>
-${fixes.length ? `<h2>Your fixes</h2><div class="wide"><table><thead><tr><th>Fix</th><th>Page</th><th>Checks</th><th>State</th></tr></thead><tbody>${fixes.map((f) => `<tr><td><a href="/clients/${id}/fixes/${f.name}">${esc(f.title)}</a></td><td>${esc(new URL(f.page).pathname)}</td><td>${f.checks.some((c) => c.result === 'failed') ? '<span class="sev high">Failed</span>' : f.checks.every((c) => c.result === 'skipped') ? 'Not run' : 'Passed'}</td><td>${f.pullRequest ? (f.pullRequest.opened ? 'Pull request opened' : 'Branch sent') : 'Waiting for you'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${fixes.length ? `<h2>Your fixes</h2><div class="wide"><table><thead><tr><th>Fix</th><th>Page</th><th>Checks</th><th>State</th></tr></thead><tbody>${fixes.map((f) => `<tr><td><a href="/clients/${id}/fixes/${f.name}">${esc(f.title)}</a></td><td>${esc(new URL(f.page).pathname)}</td><td>${f.checks.some((c) => c.result === 'failed') ? '<span class="bad">Failed</span>' : f.checks.every((c) => c.result === 'skipped') ? 'Not run' : 'Passed'}</td><td>${f.pullRequest ? (f.pullRequest.opened ? 'Pull request opened' : 'Branch sent') : 'Waiting for you'}</td></tr>`).join('')}</tbody></table></div>` : ''}
 <h2>Fixes you can make</h2>${ready.length ? `<div class="list two">${ready.map((p, n) => `<details><summary><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.what)}</p><form method="post" action="/clients/${id}/fixes"><input type="hidden" name="key" value="${esc(p.key)}">${p.fields.map((f) => field(f, n)).join('')}<button class="main" data-busy="Starting">Make this fix</button></form></div></details>`).join('')}</div>` : '<p>Nothing in the latest scan can be fixed automatically.</p>'}
 ${blocked.length ? `<h2>Needs a developer</h2><div class="list two">${blocked.map((p) => `<details><summary><b>${esc(p.title)}</b><span class="soft small">${esc(decodeURI(new URL(p.page).pathname))}</span></summary><div class="body"><p>${esc(p.blocked!)}</p></div></details>`).join('')}</div>` : ''}`;
 }
 
-export const getCodePage = (id: string, repo: string, faults: string[]) => `${note(faults)}<section class="sheet"><h2 style="margin-top:0">Get the code</h2><p>${esc(APP_NAME)} copies ${esc(repo)} to this computer or server and looks for findings it can fix. Nothing is sent to GitHub until you approve a fix.</p>
-<p><b>Only do this for code you trust.</b> Checking a fix installs the site’s packages and runs its build and tests here.</p><form method="post" action="/clients/${id}/fixes/code"><button class="main" data-busy="Getting the code">Get the code</button></form></section>`;
+export const getCodePage = (id: string, repo: string, faults: string[], builds: boolean) => `${note(faults)}<section class="sheet"><h2 style="margin-top:0">Get the code</h2><p>${esc(APP_NAME)} reads ${esc(repo)} and looks for findings it can fix. Nothing is sent to GitHub until you approve a fix.</p>
+<p>${builds ? '<b>Only do this for code you trust.</b> Checking a fix installs the site’s packages and runs its build and tests here.' : 'This kind of hosting cannot build the site, so a fix is not tested here. The pull request runs the checks that the repository has. On a PC or VPS the site is built first.'}</p><form method="post" action="/clients/${id}/fixes/code"><button class="main" data-busy="Getting the code">Get the code</button></form></section>`;
 
 const diffHtml = (diff: string) => esc(diff).split('\n').map((l) => (/^\+(?!\+\+)/.test(l) ? `<span class="plus">${l}</span>` : /^-(?!--)/.test(l) ? `<span class="minus">${l}</span>` : l)).join('\n');
 
@@ -219,7 +206,7 @@ export function fixPage(id: string, fix: Fix, faults: string[]): string {
   const pr = fix.pullRequest;
   const state = pr
     ? `<h2 style="margin-top:0">${pr.opened ? 'Pull request opened' : 'Branch sent to GitHub'}</h2><p>${pr.opened ? 'Review and merge it on GitHub.' : 'Open the pull request with the link below.'} Once it is live, scan the site again and compare the scans to see what changed.</p><div class="actions"><a class="button main" href="${esc(pr.url)}" target="_blank" rel="noreferrer">${pr.opened ? 'Open pull request' : 'Create the pull request'}</a>${`<a class="button plain" href="/clients/${id}/compare">Compare scans</a>`}</div>`
-    : `<h2 style="margin-top:0">Ready for you to check</h2><p>Approving sends the branch <code>${esc(fix.branch)}</code> to GitHub and opens a pull request. It does not merge or publish anything.</p>${failed ? note(['A check failed. Read its output below before you approve.']) : ''}<div class="actions"><form method="post" action="${at}/approve"><button class="main" data-busy="Sending to GitHub">Approve and open pull request</button></form><form method="post" action="${at}/discard"><button class="plain danger">Discard</button></form></div>`;
+    : `<h2 style="margin-top:0">Ready for you to check</h2><p>Approving sends the branch <code>${esc(fix.branch)}</code> to GitHub and opens a pull request. It does not merge or publish anything.</p>${failed ? note(['A check failed. Read its output below before you approve.']) : fix.changes ? note(['This change has not been built or tested. Wait for the checks on the pull request before you merge it.'], false) : ''}<div class="actions"><form method="post" action="${at}/approve"><button class="main" data-busy="Sending to GitHub">Approve and open pull request</button></form><form method="post" action="${at}/discard"><button class="plain danger">Discard</button></form></div>`;
   return `<p><a href="/clients/${id}/fixes">All fixes</a></p>${note(faults)}<section class="sheet">${state}</section>
 <h2>${esc(fix.title)}</h2><p class="soft">${esc(fix.page)}</p><pre>${diffHtml(fix.diff)}</pre>
 <h2>Checks</h2><div class="list">${fix.checks.map((c) => `<details><summary>${checkWord(c)}<b>${esc(c.name)}</b><span></span></summary><div class="body"><pre>${esc(c.output || 'No output.')}</pre></div></details>`).join('')}</div>`;

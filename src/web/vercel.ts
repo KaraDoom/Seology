@@ -51,7 +51,7 @@ export function listOnce(store: Store): Store {
 export const vercelApp: App = async (req, address) => {
   if (!process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN) {
     const words = 'In Vercel, open Storage, create a Blob store with Private access and connect it to this project. Then redeploy.';
-    return new Response(layout('Storage is missing', message('Storage is missing', words), false), { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    return new Response(layout('Storage is missing', message('Storage is missing', words), null), { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
   return createApp({
     store: listOnce(blobStore),

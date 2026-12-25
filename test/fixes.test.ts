@@ -54,12 +54,12 @@ describe('fixes in a Next.js repository', () => {
   const oldToken = process.env.GITHUB_TOKEN;
   const sent: { url: string; body: { head: string; base: string } }[] = [];
   const log: string[] = [];
-  const find = (key: string) => {
-    const p = proposalsFor(clone, SCAN).find((x) => x.key.startsWith(key));
+  const find = async (key: string) => {
+    const p = (await proposalsFor(clone, SCAN)).find((x) => x.key.startsWith(key));
     assert.ok(p, key);
     return p;
   };
-  const make = (key: string, form: Record<string, string> = {}): Promise<Fix> => clone.make(find(key), readAnswers(find(key), form), (l) => log.push(l));
+  const make = async (key: string, form: Record<string, string> = {}): Promise<Fix> => clone.make(await find(key), readAnswers(await find(key), form), (l) => log.push(l));
 
   before(async () => {
     delete process.env.GITHUB_TOKEN;
@@ -126,28 +126,28 @@ describe('fixes in a Next.js repository', () => {
     }
   });
 
-  const changes = (key: string, form: Record<string, string> = {}) => find(key).make(readAnswers(find(key), form));
-  test('robots.txt, headings, links, images, sitemap and structured data', () => {
-    assert.equal(changes('robots_txt:').get('public/robots.txt'), 'User-agent: *\n');
-    assert.match(changes('headings:').get('app/page.tsx')!, /<h1>Welcome<\/h1>/);
-    assert.match(changes('broken_links:', { value: '/drains' }).get('app/page.tsx')!, /<a href="\/drains">/);
-    assert.match(changes('image_alt:', { image0: 'Our "blue" van' }).get('app/page.tsx')!, /<img alt=\{"Our \\"blue\\" van"\} src=/);
-    const map = changes('sitemap:').get('public/sitemap.xml')!;
+  const changes = async (key: string, form: Record<string, string> = {}) => (await find(key)).make(readAnswers(await find(key), form));
+  test('robots.txt, headings, links, images, sitemap and structured data', async () => {
+    assert.equal((await changes('robots_txt:')).get('public/robots.txt'), 'User-agent: *\n');
+    assert.match((await changes('headings:')).get('app/page.tsx')!, /<h1>Welcome<\/h1>/);
+    assert.match((await changes('broken_links:', { value: '/drains' })).get('app/page.tsx')!, /<a href="\/drains">/);
+    assert.match((await changes('image_alt:', { image0: 'Our "blue" van' })).get('app/page.tsx')!, /<img alt=\{"Our \\"blue\\" van"\} src=/);
+    const map = (await changes('sitemap:')).get('public/sitemap.xml')!;
     assert.match(map, /<loc>https:\/\/shop\.test\/drains<\/loc>/);
     assert.doesNotMatch(map, /gone/);
-    const facts = changes('structured_data:', { name: 'Shop </script><b>', phone: '+44 113 496 0100' }).get('app/page.tsx')!;
+    const facts = (await changes('structured_data:', { name: 'Shop </script><b>', phone: '+44 113 496 0100' })).get('app/page.tsx')!;
     assert.match(facts, /\+44 113 496 0100/);
     assert.doesNotMatch(facts, /<\/script>/);
     assert.doesNotMatch(facts, /PostalAddress/, 'no address is made up');
   });
-  test('missing facts and wrong links are refused', () => {
-    assert.throws(() => readAnswers(find('structured_data:'), {}), /never makes up facts/);
-    assert.throws(() => changes('broken_links:', { value: '/nowhere' }), /not a working page/);
-    assert.throws(() => changes('broken_links:', { value: '//evil.test' }), /starts with/);
+  test('missing facts and wrong links are refused', async () => {
+    await assert.rejects(async () => readAnswers(await find('structured_data:'), {}), /never makes up facts/);
+    await assert.rejects(changes('broken_links:', { value: '/nowhere' }), /not a working page/);
+    await assert.rejects(changes('broken_links:', { value: '//evil.test' }), /starts with/);
   });
-  test('what cannot be done safely is left to a developer, with the reason', () => {
-    assert.match(find('titles:https://shop.test/blog/a').blocked!, /serves many pages/);
-    assert.match(find('titles:https://shop.test/client').blocked!, /runs in the browser/);
+  test('what cannot be done safely is left to a developer, with the reason', async () => {
+    assert.match((await find('titles:https://shop.test/blog/a')).blocked!, /serves many pages/);
+    assert.match((await find('titles:https://shop.test/client')).blocked!, /runs in the browser/);
   });
   test('a link in the repository that points elsewhere is not written through', async () => {
     const outside = path.join(dir, 'outside');

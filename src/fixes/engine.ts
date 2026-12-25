@@ -13,7 +13,7 @@ import { cleanEnv, run, type RunResult } from './run.ts';
 
 const GIT_MS = 5 * 60_000;
 const BUILD_MS = 15 * 60_000;
-const PREFIX = 'seology/';
+export const BRANCH_PREFIX = 'seology/';
 
 export interface Check {
   name: string;
@@ -34,6 +34,8 @@ export interface Fix {
   commit: string;
   files: string[];
   diff: string;
+  /** The new file contents, kept where there is no clone to hold the commit. */
+  changes?: Record<string, string>;
   checks: Check[];
   createdAt: string;
   /** Set once approved and sent to GitHub. */
@@ -56,8 +58,39 @@ export interface GitHubOptions {
   fetch?: typeof fetch;
 }
 
-/** The local clone of one client's site. */
-export class Clone {
+/** The code of one client's site, as a local clone or as a copy read from GitHub. */
+export interface Workspace {
+  exists(): Promise<boolean>;
+  /** Gets the latest code and returns the name of the main branch. */
+  refresh(): Promise<string>;
+  site(): Promise<NextSite>;
+  make(proposal: Proposal, answers: Record<string, string>, log: (line: string) => void): Promise<Fix>;
+  send(fix: Fix, finding: string): Promise<NonNullable<Fix['pullRequest']>>;
+  drop(fix: Fix): Promise<void>;
+}
+
+export const fixName = (proposal: Proposal) =>
+  `${proposal.check.replaceAll('_', '-')}-${createHash('sha256').update(proposal.key).digest('hex').slice(0, 6)}-${Date.now().toString(36)}`;
+
+/** Opens a pull request for a branch that is on GitHub. Without a token, or when GitHub refuses, gives the link to open it by hand. */
+export async function openPullRequest(fix: Fix, finding: string, repo: string, web: string, ask: typeof fetch = fetch): Promise<NonNullable<Fix['pullRequest']>> {
+  const at = new Date().toISOString();
+  const compare = { url: `${web}/compare/${encodeURIComponent(fix.base)}...${encodeURIComponent(fix.branch)}?expand=1`, opened: false, at };
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return compare;
+  const checks = fix.checks.map((c) => `- ${c.name}: ${c.result === 'skipped' ? 'not run' : c.result}`).join('\n');
+  const res = await ask(`https://api.github.com${repo}/pulls`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json', 'user-agent': APP_NAME },
+    body: JSON.stringify({ title: `SEO: ${fix.title}`, head: fix.branch, base: fix.base, body: `${finding}\n\nChecks on the branch:\n${checks}\n\nPlease review before merging.` }),
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => null);
+  const answer = (await res?.json().catch(() => null)) as { html_url?: string } | null;
+  return res?.ok && answer?.html_url?.startsWith(`${web}/pull/`) ? { url: answer.html_url, opened: true, at } : compare;
+}
+
+/** The local clone, on a PC or VPS. */
+export class Clone implements Workspace {
   readonly dir: string;
   #repo: { owner: string; name: string };
   #remote: string;
@@ -73,7 +106,7 @@ export class Clone {
     this.dir = path.join(workDir, id, `${repo.name}-${createHash('sha256').update(this.#remote).digest('hex').slice(0, 8)}`);
   }
 
-  exists = () => existsSync(path.join(this.dir, '.git'));
+  exists = async () => existsSync(path.join(this.dir, '.git'));
 
   async #git(args: string[], cwd = this.dir): Promise<string> {
     const token = process.env.GITHUB_TOKEN;
@@ -88,7 +121,7 @@ export class Clone {
 
   /** Gets the code, or the latest version of it, and returns the name of the main branch. */
   async refresh(): Promise<string> {
-    if (this.exists()) await this.#git(['fetch', '--prune', 'origin']);
+    if (await this.exists()) await this.#git(['fetch', '--prune', 'origin']);
     else {
       await mkdir(path.dirname(this.dir), { recursive: true });
       await this.#git(['clone', '--no-recurse-submodules', this.#remote, this.dir], path.dirname(this.dir));
@@ -107,7 +140,7 @@ export class Clone {
     await this.#git(['clean', '-fd']);
   }
 
-  site = () => new NextSite(this.dir);
+  site = async () => NextSite.fromFolder(this.dir);
 
   async #write(file: string, text: string): Promise<void> {
     const parts = file.split('/');
@@ -125,8 +158,8 @@ export class Clone {
   async make(proposal: Proposal, answers: Record<string, string>, log: (line: string) => void): Promise<Fix> {
     if (proposal.blocked) throw new Error(proposal.blocked);
     const base = await this.base();
-    const name = `${proposal.check.replaceAll('_', '-')}-${createHash('sha256').update(proposal.key).digest('hex').slice(0, 6)}-${Date.now().toString(36)}`;
-    const branch = PREFIX + name;
+    const name = fixName(proposal);
+    const branch = BRANCH_PREFIX + name;
     const changes = proposal.make(answers);
     try {
       await this.#git(['checkout', '-B', branch, `origin/${base}`]);
@@ -185,28 +218,15 @@ export class Clone {
 
   /** Sends the approved branch to GitHub and opens a pull request. Never touches the main branch. */
   async send(fix: Fix, finding: string): Promise<NonNullable<Fix['pullRequest']>> {
-    if (!fix.branch.startsWith(PREFIX) || fix.branch === fix.base) throw new Error('Only a fix branch can be sent.');
+    if (!fix.branch.startsWith(BRANCH_PREFIX) || fix.branch === fix.base) throw new Error('Only a fix branch can be sent.');
     if ((await this.#git(['rev-parse', `refs/heads/${fix.branch}`])) !== fix.commit) throw new Error('The branch changed after you saw it. Make the fix again.');
     await this.#git(['push', 'origin', `${fix.commit}:refs/heads/${fix.branch}`]);
-    const at = new Date().toISOString();
-    const web = `https://github.com/${this.#repo.owner}/${this.#repo.name}`;
-    const compare = { url: `${web}/compare/${encodeURIComponent(fix.base)}...${encodeURIComponent(fix.branch)}?expand=1`, opened: false, at };
-    const token = process.env.GITHUB_TOKEN;
-    if (!token) return compare;
-    const checks = fix.checks.map((c) => `- ${c.name}: ${c.result}`).join('\n');
-    const res = await (this.#options.fetch ?? fetch)(`https://api.github.com/repos/${this.#repo.owner}/${this.#repo.name}/pulls`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json', 'user-agent': APP_NAME },
-      body: JSON.stringify({ title: `SEO: ${fix.title}`, head: fix.branch, base: fix.base, body: `${finding}\n\nChecks on the branch:\n${checks}\n\nPlease review before merging.` }),
-      signal: AbortSignal.timeout(30_000),
-    }).catch(() => null);
-    const answer = (await res?.json().catch(() => null)) as { html_url?: string } | null;
-    // The branch is there either way, so the pull request can still be opened by hand.
-    return res?.ok && answer?.html_url?.startsWith(`${web}/pull/`) ? { url: answer.html_url, opened: true, at } : compare;
+    const { owner, name } = this.#repo;
+    return openPullRequest(fix, finding, `/repos/${owner}/${name}`, `https://github.com/${owner}/${name}`, this.#options.fetch);
   }
 
   async drop(fix: Fix): Promise<void> {
-    if (this.exists() && fix.branch.startsWith(PREFIX)) await this.#git(['branch', '-D', fix.branch]).catch(() => {});
+    if ((await this.exists()) && fix.branch.startsWith(BRANCH_PREFIX)) await this.#git(['branch', '-D', fix.branch]).catch(() => {});
   }
 }
 
@@ -221,6 +241,6 @@ export function readAnswers(proposal: Proposal, form: Record<string, string>): R
   return answers;
 }
 
-export const proposalsFor = (clone: Clone, scan: ScanFile) => propose(clone.site(), scan);
+export const proposalsFor = async (code: Workspace, scan: ScanFile) => propose(await code.site(), scan);
 export const deleteFix = (store: Store, id: string, name: string) => store.delete(`${fixesPrefix(id)}${name}.json`);
 export const deleteClones = (workDir: string, id: string) => rm(path.join(workDir, id), { recursive: true, force: true });

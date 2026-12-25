@@ -10,6 +10,7 @@ import type { GitHubOptions } from '../fixes/engine.ts';
 import { failJob, JOB_KINDS, readJob, runReport, runScan } from '../job.ts';
 import { askGemini, type Ask } from '../report/ai.ts';
 import type { ScanOptions } from '../scan.ts';
+import { scanDue } from '../schedule.ts';
 import { FileStore } from '../store.ts';
 import { createApp } from './app.ts';
 import { nodeHandler } from './node.ts';
@@ -25,7 +26,11 @@ export interface ServerOptions {
   scan?: ScanOptions;
   ask?: Ask;
   github?: GitHubOptions;
+  outside?: typeof fetch;
 }
+
+/** How often to look for scheduled scans that are due. */
+const LOOK_MS = 15 * 60_000;
 
 /** Saves keys in the .env file, keeping its other lines. */
 export async function saveKeys(file: string, keys: Record<string, string>): Promise<void> {
@@ -53,7 +58,7 @@ export async function startServer(options: ServerOptions): Promise<{ server: Ser
     start: async (kind, id) => void (kind === 'scan' ? runScan(store, id, options.scan) : runReport(store, id, options.ask ?? askGemini)),
     saveKeys: (keys) => saveKeys(options.envFile, keys),
     workDir: path.join(options.dataDir, 'repos'),
-    ...(options.github && { github: options.github }),
+    ...(options.github && { github: options.github }), ...(options.outside && { outside: options.outside }),
   });
 
   const answer = nodeHandler(app, options.trustProxy ?? false);
@@ -63,6 +68,16 @@ export async function startServer(options: ServerOptions): Promise<{ server: Ser
     server.once('error', reject);
     server.listen(options.port ?? 4000, host, resolve);
   });
+  let looking = false;
+  const look = async () => {
+    if (looking) return;
+    looking = true;
+    await scanDue(store, (id) => runScan(store, id, options.scan)).catch((err: unknown) => console.error(err));
+    looking = false;
+  };
+  const timers = [setTimeout(look, 60_000), setInterval(look, LOOK_MS)];
+  for (const t of timers) t.unref();
+  server.once('close', () => timers.forEach((t) => clearInterval(t)));
   return { server, url: `http://${host === '127.0.0.1' ? 'localhost' : host}:${(server.address() as AddressInfo).port}`, setupCode };
 }
 

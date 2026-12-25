@@ -2,6 +2,7 @@ import { TITLES } from '../checks/index.ts';
 import { plural } from '../checks/context.ts';
 import type { ClientData } from '../data/import.ts';
 import type { Section } from '../data/sections.ts';
+import type { Job } from '../job.ts';
 import type { ScanFile, ScannedPage } from '../output.ts';
 import { esc, route, verdict, type Report, type Step } from '../report/html.ts';
 import { topActions, type Problem } from '../report/problems.ts';
@@ -10,7 +11,7 @@ import type { ClientInput, Finding } from '../types.ts';
 import { columns, dumbbells, legend, meter, num, scatter, SEVERITY, severityBar, severityLegend, severityText, tip } from './charts.ts';
 import { host, note, stampDate, when } from './views.ts';
 
-const pathOf = (url: string) => (URL.canParse(url) ? decodeSafe(new URL(url).pathname + new URL(url).search) : url);
+export const pathOf = (url: string) => (URL.canParse(url) ? decodeSafe(new URL(url).pathname + new URL(url).search) : url);
 const decodeSafe = (text: string) => {
   try {
     return decodeURI(text);
@@ -18,10 +19,10 @@ const decodeSafe = (text: string) => {
     return text;
   }
 };
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-const card = (title: string, sub: string, body: string, cls = '') => `<section class="card ${cls}"><header><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</header>${body}</section>`;
+export const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+export const card = (title: string, sub: string, body: string, cls = '') => `<section class="card ${cls}"><header><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</header>${body}</section>`;
 /** A number that matters, or a plain "Not checked" with the way to get it. */
-const tile = (label: string, value: string | null, below: string, more = '') =>
+export const tile = (label: string, value: string | null, below: string, more = '') =>
   `<div class="tile"><span>${label}</span><b${value === null ? ' class="none"' : ''}>${value ?? 'Not checked'}</b>${more}<small>${below}</small></div>`;
 
 const STEP_CHECKS = ['status_codes', 'robots_txt', 'noindex', 'canonical'];
@@ -36,7 +37,7 @@ function change(now: number, before: number | undefined): string {
   return `<span class="${now < before ? 'better' : 'worse'}">${Math.abs(now - before)} ${now < before ? 'fewer' : 'more'}</span> than the scan before`;
 }
 
-export function overviewPage(id: string, scan: ScanFile, report: Report, past: Summary[], data: ClientData): string {
+export function overviewPage(id: string, scan: ScanFile, report: Report, past: Summary[], data: ClientData, next: number | null): string {
   const steps = route(report);
   const { coverage } = scan;
   const now = past.at(-1)!;
@@ -80,7 +81,7 @@ ${tiles}
 ${plan(report.problems)}
 ${searches(report.input, data, scan, at)}
 ${explorer(id, scan, report)}
-<p class="soft small foot">Scanned ${esc(when(scan.startedAt))}. ${plural(coverage.pagesRead, 'page')} read${coverage.knownPagesNotVisited.length ? `, ${coverage.knownPagesNotVisited.length} more not visited` : ''}. Download the findings as <a href="${at}/export/findings.csv">CSV</a> or <a href="${at}/export/findings.json">JSON</a>.</p>`;
+<p class="soft small foot">Scanned ${esc(when(scan.startedAt))}. ${plural(coverage.pagesRead, 'page')} read${coverage.knownPagesNotVisited.length ? `, ${coverage.knownPagesNotVisited.length} more not visited` : ''}. ${next === null ? `<a href="${at}/details">Turn on scans that start by themselves</a>.` : `Next scan by itself: ${nextText(next).toLowerCase() === 'due now' ? 'due now' : nextText(next)}.`} Download the findings as <a href="${at}/export/findings.csv">CSV</a> or <a href="${at}/export/findings.json">JSON</a>.</p>`;
 }
 
 const EFFORTS = [['small', 'Small job'], ['medium', 'Medium job'], ['large', 'Large job']] as const;
@@ -237,10 +238,15 @@ export function dataCharts(data: ClientData, sections: Section[]): string {
   return out.join('');
 }
 
+/** Hosting looks for due scans once a day at most, so only the day is named. */
+export const nextText = (next: number | null) => (next === null ? '<span class="soft">When you ask</span>' : next <= Date.now() ? 'Due now' : esc(day(new Date(next).toISOString())));
+
 export interface ClientRow {
   id: string;
   input: ClientInput;
-  running: boolean;
+  job: Job | null;
+  /** When the next scheduled scan is due. */
+  next: number | null;
   past: Summary[];
 }
 
@@ -254,7 +260,7 @@ export function clientsPage(rows: ClientRow[]): string {
   const names = ['The site answers', 'Google may come in', 'Pages may be shown', 'The right page counts'];
   return `<div class="tiles">${tile('Clients', String(rows.length), `${latest.length} scanned`)}${tile('Google can find', latest.length ? `${latest.filter((s) => inShort(s) === 'Yes').length}<em> of ${latest.length}</em>` : null, 'With every step open')}${tile('Serious findings', latest.length ? num(latest.reduce((n, s) => n + serious(s), 0)) : null, 'Critical and high, in the latest scans')}${tile('Fast on phones', latest.some((s) => s.speed !== null) ? `${latest.filter((s) => (s.speed ?? 0) >= 90).length}<em> of ${latest.filter((s) => s.speed !== null).length} tested</em>` : null, 'Start page scores 90 or more')}</div>
 <section class="card" data-explorer><div class="tools" hidden><input type="search" placeholder="Search clients" aria-label="Search clients" data-search><button type="button" class="link" data-clear hidden>Clear filters</button><p class="soft small" data-result role="status"></p></div>
-<div class="scroll"><table class="clients" data-sort><thead><tr><th>Site</th><th>Can Google find it?</th><th>Findings</th><th>Since last scan</th><th>Mobile speed</th><th>Last scan</th></tr></thead><tbody>${rows.map((r) => {
+<div class="scroll"><table class="clients" data-sort><thead><tr><th>Site</th><th>Can Google find it?</th><th>Findings</th><th>Since last scan</th><th>Mobile speed</th><th>Last scan</th><th>Next scan</th></tr></thead><tbody>${rows.map((r) => {
     const s = r.past.at(-1);
     const old = r.past.at(-2);
     const diff = s && old ? total(s.counts) - total(old.counts) : null;
@@ -263,6 +269,6 @@ export function clientsPage(rows: ClientRow[]): string {
 <td data-value="${s ? serious(s) * 1000 + total(s.counts) : -1}">${s ? `<span class="with-bar"${tip(plural(total(s.counts), 'finding'), severityText(s.counts))}><span class="track">${severityBar(s.counts, most)}</span>${total(s.counts)}</span>` : ''}</td>
 <td data-value="${diff ?? 0}">${diff === null ? '' : diff === 0 ? 'No change' : `<span class="${diff < 0 ? 'better' : 'worse'}">${Math.abs(diff)} ${diff < 0 ? 'fewer' : 'more'}</span>`}</td>
 <td data-value="${s?.speed ?? -1}">${s ? (s.speed === null ? '<span class="soft">Not checked</span>' : `<span class="with-bar">${meter(s.speed)}${s.speed}</span>`) : ''}</td>
-<td data-value="${s?.scan ?? ''}">${r.running ? 'Scanning now' : s ? esc(stampDate(s.scan)) : 'Not scanned yet'}</td></tr>`;
+<td data-value="${s?.scan ?? ''}">${r.job?.status === 'running' ? `<span class="working">Scanning now</span><small data-live-line="${r.id}"></small>` : s ? esc(stampDate(s.scan)) : 'Not scanned yet'}</td><td data-value="${r.next ?? ''}">${nextText(r.next)}</td></tr>`;
   }).join('')}</tbody></table></div>${severityLegend}<p class="nothing" data-nothing hidden>No client matches.</p></section>`;
 }

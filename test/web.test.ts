@@ -168,7 +168,7 @@ test('a hosted copy starts work elsewhere and shows no key fields', async () => 
   await open(app, '/clients/example-com/scan', cookie, {});
   assert.deepEqual(started, ['scan example-com'], 'a second click does not start a second scan');
   assert.match(await (await open(app, '/clients/example-com', cookie)).text(), /data-job/);
-  assert.match(await (await open(app, '/clients/example-com/fixes', cookie)).text(), /Add the repository/);
+  assert.match(await (await open(app, '/clients/example-com/fixes', cookie)).text(), /Next\.js on GitHub/);
   assert.doesNotMatch(await (await open(app, '/settings', cookie)).text(), /name="GEMINI_API_KEY"/);
   const auth = new Auth(store);
   assert.notEqual(await auth.jobPass('scan example-com'), await auth.jobPass('scan other-com'));

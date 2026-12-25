@@ -33,7 +33,7 @@ body.app main { width: 100%; }
 .menu nav a[aria-current] { background: var(--rail-up); color: var(--paper); font-weight: 600; }
 .menu nav small { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 400; }
 .menu nav p { margin: 24px 0 8px; padding: 0 12px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.menu nav p ~ a:last-child { margin-top: 24px; }
+.menu nav p ~ a[href='/website'] { margin-top: 24px; }
 .menu svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .menu form { margin-top: auto; }
 .menu button { background: none; border: 0; font: inherit; font-size: 15px; width: 100%; cursor: pointer; }
@@ -248,6 +248,97 @@ a[data-tip] { cursor: pointer; }
 .tip b, .tip span { display: block; }
 .tip span { color: #cbd6da; }
 .foot { margin-top: 16px; }
+.live { margin-top: 16px; }
+.working { font-weight: 600; color: var(--open); }
+.bars.wide-names a, .bars.wide-names div { grid-template-columns: minmax(96px, 200px) minmax(0, 1fr) 56px; }
+.bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scroll.tall { max-height: 480px; overflow: auto; }
+.word { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; font-size: 15px; overflow-wrap: anywhere; }
+.share { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+.share p { margin: 0; }
+.once { background: var(--ground); border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; }
+.once dl { margin: 0; }
+.once dl div { display: grid; grid-template-columns: 96px minmax(0, 1fr); padding: 4px 0; }
+.once dt { color: var(--soft); }
+.once dd { margin: 0; overflow-wrap: anywhere; }
+.once code { font-size: 18px; }
+code { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
+.payform { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 20px; }
+.steps { padding-left: 20px; margin: 0 0 20px; }
+.steps li { padding: 2px 0; }
+.first { padding-left: 24px; margin: 0 0 20px; }
+.first li { padding: 4px 0 4px 4px; }
+.first p { margin: 0; color: var(--soft); }
+.leave { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+input[type=email] { width: 100%; font: inherit; color: inherit; padding: 8px 12px; min-height: 40px; background: var(--paper); border: 1px solid #8b999e; border-radius: 8px; }
+.trap { position: absolute; left: -9999px; }
+.site { font-size: 17px; }
+.site main { max-width: none; padding: 0; }
+.site-top, .site-foot, .hero, .band, .text { padding-left: max(24px, calc((100vw - 1200px) / 2)); padding-right: max(24px, calc((100vw - 1200px) / 2)); }
+.site-top { background: var(--rail); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; padding-top: 20px; padding-bottom: 20px; }
+.site-top .brand { color: var(--paper); }
+.site-top nav { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.site-top nav a { color: var(--rail-soft); text-decoration: none; padding: 4px 0; font-size: 16px; }
+.site-top nav a:hover { color: var(--paper); }
+.site-top :focus-visible, .hero :focus-visible { outline-color: var(--medium); }
+.hero { background: var(--rail); color: var(--paper); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 56px; align-items: center; padding-top: 48px; padding-bottom: 80px; }
+.hero h1 { font-size: clamp(36px, 4.6vw, 60px); line-height: 1.06; letter-spacing: -0.025em; text-wrap: balance; }
+.hero-text > p { font-size: 20px; color: #cbd6da; margin: 24px 0 32px; max-width: 38ch; }
+.button.ghost { border-color: #52636b; color: var(--paper); }
+.button.ghost:hover { background: var(--rail-up); }
+.demo { background: var(--paper); color: var(--ink); border-radius: 16px; padding: 24px; font-size: 16px; }
+.demo-name { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-weight: 600; margin: 0; max-width: none; }
+.demo-name span { color: var(--unsure); background: var(--unsure-wash); font-weight: 400; font-size: 14px; padding: 2px 8px; border-radius: 6px; }
+.demo-verdict { font-size: 19px; margin: 12px 0 16px; }
+.demo-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.demo-steps button { display: flex; flex-direction: column; font: inherit; text-align: left; background: none; border: 0; border-top: 4px solid var(--open); padding: 12px 12px 14px 10px; cursor: pointer; color: var(--ink); border-radius: 0 0 8px 8px; transition: background-color 120ms ease-out; }
+.demo-steps .some, .demo-steps .stop { border-top-color: var(--stop); }
+.demo-steps b { display: block; margin-bottom: 2px; line-height: 1.25; color: var(--open); }
+.demo-steps .some b, .demo-steps .stop b { color: var(--stop); }
+.demo-steps span { font-size: 14px; color: var(--soft); }
+.demo-steps button:hover { background: var(--hover); }
+.demo-steps button[aria-selected=true] { background: var(--ground); }
+.demo-text { background: var(--ground); border-radius: 8px; padding: 16px 20px 20px; margin-top: 8px; }
+.js .demo-text { min-height: 232px; }
+.demo-text h2 { font-size: 18px; margin: 4px 0 8px; }
+.demo-text p { margin: 0 0 8px; }
+.demo-text code { display: block; font-size: 14px; background: var(--paper); border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; }
+.band { padding-top: 88px; padding-bottom: 88px; }
+.band h2 { font-size: 36px; letter-spacing: -0.02em; line-height: 1.15; margin: 0 0 32px; }
+.checked { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; }
+.checked div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 20px; padding: 20px 0; border-top: 1px solid var(--line); }
+.checked dt { font-weight: 600; }
+.checked dd { margin: 0; color: var(--soft); }
+.plainly { background: var(--paper); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 48px; }
+.plainly h2 { grid-column: 1 / -1; }
+.plainly .large { font-size: 22px; line-height: 1.3; text-decoration: line-through; text-decoration-color: var(--high); text-decoration-thickness: 2px; }
+.about { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 56px; }
+.prices { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 48px; }
+.prices div { border-top: 2px solid var(--ink); padding: 20px 0; }
+.prices dt { font-weight: 600; }
+.prices dd { margin: 0; color: var(--soft); }
+.prices .price { font-size: 32px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ask { background: #dfe9e6; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px 56px; }
+.ask h2 { margin-bottom: 16px; }
+.site-foot { background: var(--rail); color: var(--rail-soft); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 24px 56px; padding-top: 40px; padding-bottom: 56px; font-size: 15px; }
+.site-foot b { color: var(--paper); }
+.site-foot a { color: var(--paper); }
+.text { padding-top: 64px; padding-bottom: 88px; }
+.text h1 { font-size: 40px; }
+@media (max-width: 960px) {
+  .hero, .ask, .about, .checked, .plainly { grid-template-columns: minmax(0, 1fr); }
+  .hero { gap: 40px; padding-top: 32px; padding-bottom: 56px; }
+  .plainly { gap: 24px; }
+  .plainly h2 { margin-bottom: 0; }
+  .band { padding-top: 56px; padding-bottom: 56px; }
+  .band h2 { font-size: 28px; }
+  .site-foot { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .demo { padding: 16px; }
+  .demo-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .checked div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 @media (max-width: 1100px) {
   .split-2, .split-2.wide-left { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .detail, .why { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -261,7 +352,7 @@ a[data-tip] { cursor: pointer; }
   .menu nav { order: 3; width: 100%; flex-direction: row; overflow-x: auto; }
   .menu nav a { flex: none; }
   .menu nav p { display: none; }
-  .menu nav p ~ a:last-child { margin-top: 0; }
+  .menu nav p ~ a[href='/website'] { margin-top: 0; }
 }
 @media (max-width: 720px) {
   main { padding: 24px 16px 64px; }
@@ -275,9 +366,18 @@ a[data-tip] { cursor: pointer; }
   .matrix .side { padding: 12px 0 4px; font-weight: 600; }
   .matrix .cell { border: 0; padding: 0; }
   .matrix .cell::before { content: attr(data-name); font-size: 14px; color: var(--soft); padding: 4px 8px 0; }
-  .bars a, .bars div { grid-template-columns: 120px minmax(0, 1fr) 28px; }
+  .bars a, .bars div { grid-template-columns: 124px minmax(0, 1fr) 28px; }
+  .bars a, .bars div { gap: 8px; }
+  .plainbar { padding-left: 16px; }
+  .columns .many li:nth-child(even) small { visibility: hidden; }
   .bells li { grid-template-columns: 96px minmax(0, 1fr) 52px; gap: 8px; }
-  .card table:not(.evidence) { min-width: 600px; }
+  .card table:not(.evidence, .short) { min-width: 600px; }
+  .short, .short tbody { display: block; }
+  .short thead { display: none; }
+  .short tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .short tr:last-child { border-bottom: 0; }
+  .short td { border: 0; padding: 0; }
+  .short td:nth-child(3):last-child { grid-column: 1 / -1; }
   .evidence, .evidence tbody, .evidence tr, .evidence td { display: block; }
   .evidence thead { display: none; }
   .evidence td { border: 0; padding: 2px 0 !important; }
@@ -316,6 +416,57 @@ if (box) {
   setTimeout(tick, 1000);
 }
 document.documentElement.classList.add('js');
+
+// On a phone the menu is a row that scrolls, so bring the current page into view.
+const place = document.querySelector('.menu [aria-current]');
+if (place) place.parentElement.scrollLeft = place.offsetLeft - place.parentElement.offsetLeft - 40;
+
+// Notices scans that start or end while the page is open. Nothing is asked while the page is out of sight.
+const liveBox = document.querySelector('[data-live]');
+if (liveBox) {
+  const known = JSON.parse(liveBox.dataset.live);
+  const sign = liveBox.querySelector('[data-live-note]');
+  let timer;
+  let changed = false;
+  const look = async () => {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    let busy = Object.values(known).some((s) => s.startsWith('running'));
+    try {
+      const res = await fetch('/live?ids=' + Object.keys(known).join(','), { headers: { accept: 'application/json' } });
+      if (!res.ok || res.redirected) throw new Error();
+      const now = await res.json();
+      changed ||= Object.keys(known).some((id) => now[id] && now[id].state !== known[id]);
+      busy = Object.values(now).some((n) => n.state.startsWith('running'));
+      for (const line of liveBox.querySelectorAll('[data-live-line]')) line.textContent = now[line.dataset.liveLine]?.line ?? '';
+      sign.textContent = 'Updates by itself. Last looked at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.';
+      sign.hidden = false;
+      // Never while someone is typing.
+      if (changed && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return location.reload();
+    } catch {}
+    timer = setTimeout(look, Number(busy || changed ? liveBox.dataset.fast : liveBox.dataset.slow));
+  };
+  document.addEventListener('visibilitychange', look);
+  timer = setTimeout(look, Number(liveBox.dataset.fast));
+}
+
+for (const box of document.querySelectorAll('[data-tabs]')) {
+  const tabs = [...box.querySelectorAll('[role=tab]')];
+  const pick = (tab, focus) => {
+    for (const t of tabs) {
+      t.setAttribute('aria-selected', String(t === tab));
+      t.tabIndex = t === tab ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = t !== tab;
+    }
+    if (focus) tab.focus();
+  };
+  box.addEventListener('click', (event) => { const tab = event.target.closest('[role=tab]'); if (tab) pick(tab); });
+  box.addEventListener('keydown', (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step && tabs.includes(document.activeElement)) pick(tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length], true);
+  });
+  pick(tabs.find((t) => t.getAttribute('aria-selected') === 'true') ?? tabs[0]);
+}
 
 // Filters. What is chosen is kept in the address, so a reload or a shared link shows the same.
 const state = new URLSearchParams(location.hash.slice(1).includes('=') ? location.hash.slice(1) : '');

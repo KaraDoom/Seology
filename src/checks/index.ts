@@ -16,7 +16,7 @@ const OUT_OF_REACH: [string, string][] = [
   ['actually_indexed', 'A scan shows whether Google is able to index a page, not whether it has. Search Console shows that.'],
   ['google_business_profile', 'The Google Business Profile is not part of the website. For local searches it often matters a lot, so look at it by hand.'],
   ['reviews', 'Reviews on Google and other sites are not part of this scan.'],
-  ['backlinks', 'Links from other websites are not part of version 1.'],
+  ['backlinks', 'A scan cannot see which other websites link here. Upload the Links export from Search Console to add them.'],
   ['outbound_links', 'Links to other websites were not tested, because the scan stays on the client\'s domain.'],
 ];
 

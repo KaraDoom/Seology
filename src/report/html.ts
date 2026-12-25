@@ -11,6 +11,10 @@ export interface Report {
   scannedAt: string;
   /** null until you approve it. Until then both reports are marked DRAFT. */
   approvedAt: string | null;
+  /** What the client may open after logging in, once the report is approved. */
+  shared?: 'free' | 'paid' | null;
+  /** Set for the made-up report on the public website. */
+  example?: true;
   site: string;
   pagesRead: number;
   input: ClientInput;
@@ -144,6 +148,7 @@ ${draft ? '<div class="draft-mark" aria-hidden="true"><span>DRAFT</span></div>' 
 <main>
 <div class="top"><span class="brand">${esc(APP_NAME)}</span><span>${esc(day(r.scannedAt))}</span></div>
 ${draft ? '<p class="draft-note">DRAFT. This report has not been approved and should not be sent.</p>' : ''}
+${r.example ? '<p class="draft-note">Example. This business and everything found about it are made up.</p>' : ''}
 ${body}
 <div class="foot"><p>This report lists likely reasons, based on what could be seen on ${esc(day(r.scannedAt))}. Many things decide where a site appears, and Google does not publish them all. No ranking, traffic or number of enquiries is promised.</p></div>
 </main>

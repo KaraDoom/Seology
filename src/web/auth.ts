@@ -13,7 +13,7 @@ const COOKIE = 'login';
 const LASTS_MS = 12 * 60 * 60_000;
 const FREE_TRIES = 5;
 
-const derive = (password: string, salt: string) =>
+export const derive = (password: string, salt: string) =>
   new Promise<Buffer>((resolve, reject) => {
     scrypt(password.normalize('NFKC'), salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (err, key) => (err ? reject(err) : resolve(key)));
   });
@@ -22,6 +22,24 @@ const derive = (password: string, salt: string) =>
 export function same(a: string, b: string): boolean {
   const digest = (s: string) => createHash('sha256').update(s).digest();
   return timingSafeEqual(digest(a), digest(b));
+}
+
+export const seal = (secret: string, text: string) => createHmac('sha256', secret).update(text).digest('hex');
+export const cookieValue = (cookies: string | null, name: string) => cookies?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
+
+export type Tried = { ok: true } | { ok: false; reason: string };
+
+/** Lets someone try a password. Wrong tries by the same person have to wait longer and longer. */
+export async function limitTries(store: Store, who: string, wrongText: string, check: () => Promise<boolean>): Promise<Tried> {
+  const key = `logins/${createHash('sha256').update(who).digest('hex').slice(0, 24)}.json`;
+  const tries = (await getJson<{ wrong: number; until: number }>(store, key)) ?? { wrong: 0, until: 0 };
+  if (Date.now() < tries.until) return { ok: false, reason: `Too many wrong passwords. Try again in ${Math.ceil((tries.until - Date.now()) / 60_000)} minutes.` };
+  // Counted before the check, so that many tries at once cannot slip through.
+  const wrong = tries.wrong + 1;
+  await putJson(store, key, { wrong, until: wrong >= FREE_TRIES ? Date.now() + Math.min(60, 2 ** (wrong - FREE_TRIES)) * 60_000 : 0 });
+  if (!(await check())) return { ok: false, reason: wrongText };
+  await store.delete(key);
+  return { ok: true };
 }
 
 export class Auth {
@@ -41,25 +59,15 @@ export class Auth {
     await putJson(this.#store, 'owner.json', { salt, hash, secret: randomBytes(32).toString('hex') } satisfies Owner);
   }
 
-  /** Checks a password. Wrong tries from one address have to wait longer and longer. */
-  async login(password: string, address: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  async login(password: string, address: string): Promise<Tried> {
     const owner = await getJson<Owner>(this.#store, 'owner.json');
     if (!owner) return { ok: false, reason: 'No password has been set yet.' };
-    const key = `logins/${createHash('sha256').update(address).digest('hex').slice(0, 24)}.json`;
-    const tries = (await getJson<{ wrong: number; until: number }>(this.#store, key)) ?? { wrong: 0, until: 0 };
-    if (Date.now() < tries.until) return { ok: false, reason: `Too many wrong passwords. Try again in ${Math.ceil((tries.until - Date.now()) / 60_000)} minutes.` };
-    // Counted before the check, so that many tries at once cannot slip through.
-    const wrong = tries.wrong + 1;
-    await putJson(this.#store, key, { wrong, until: wrong >= FREE_TRIES ? Date.now() + Math.min(60, 2 ** (wrong - FREE_TRIES)) * 60_000 : 0 });
-    const given = await derive(password, owner.salt);
-    if (!timingSafeEqual(given, Buffer.from(owner.hash, 'hex'))) return { ok: false, reason: 'That password is not right.' };
-    await this.#store.delete(key);
-    return { ok: true };
+    return limitTries(this.#store, address, 'That password is not right.', async () => timingSafeEqual(await derive(password, owner.salt), Buffer.from(owner.hash, 'hex')));
   }
 
   async #sign(text: string): Promise<string | null> {
     const owner = await getJson<Owner>(this.#store, 'owner.json');
-    return owner && createHmac('sha256', owner.secret).update(text).digest('hex');
+    return owner && seal(owner.secret, text);
   }
 
   async cookie(secure: boolean): Promise<string> {
@@ -72,8 +80,7 @@ export class Auth {
   }
 
   async isLoggedIn(cookies: string | null): Promise<boolean> {
-    const value = cookies?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
-    const [until, mark] = value?.split('.') ?? [];
+    const [until, mark] = cookieValue(cookies, COOKIE)?.split('.') ?? [];
     if (!until || !mark || !(Number(until) > Date.now())) return false;
     const want = await this.#sign(`login ${until}`);
     return want !== null && same(mark, want);

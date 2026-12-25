@@ -37,7 +37,7 @@ export const AREAS = {
 export type Area = keyof typeof AREAS;
 
 const AREA_OF: Record<string, Area> = {
-  broken_links: 'links', internal_links: 'links', outbound_links: 'links', backlinks: 'links',
+  broken_links: 'links', internal_links: 'links', outbound_links: 'links', backlinks: 'links', data_lost_links: 'links',
   target_searches: 'content', titles: 'content', descriptions: 'content', headings: 'content', thin_pages: 'content', duplicate_pages: 'content', image_alt: 'content', javascript: 'content',
   structured_data: 'business', contact_details: 'business', google_business_profile: 'business', reviews: 'business',
   mobile_speed: 'speed',

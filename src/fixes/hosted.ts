@@ -3,10 +3,11 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { createTwoFilesPatch } from 'diff';
 import { importsPrefix, parseRepo } from '../client.ts';
 import { APP_NAME } from '../config.ts';
+import type { ScanFile } from '../output.ts';
 import type { Store } from '../store.ts';
 import { BRANCH_PREFIX, fixName, openPullRequest, type Fix, type GitHubOptions, type Workspace } from './engine.ts';
 import { NextSite, SKIP } from './next.ts';
-import type { Proposal } from './proposals.ts';
+import { propose, type Proposal } from './proposals.ts';
 import { readTar } from './tar.ts';
 
 const API = 'https://api.github.com';
@@ -105,7 +106,9 @@ export class HostedRepo implements Workspace {
     return base;
   }
 
-  async site(): Promise<NextSite> {
+  proposals = async (scan: ScanFile) => propose(await this.#site(), scan);
+
+  async #site(): Promise<NextSite> {
     const { names, text } = await this.#code();
     // A file that was left out counts as not there.
     return new NextSite(names.filter((n) => !NEEDED.test(n) || n in text), (file) => {

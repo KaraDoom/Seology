@@ -1,9 +1,12 @@
 import { del, get, list, put } from '@vercel/blob';
 import { waitUntil } from '@vercel/functions';
-import { runReport, runScan } from '../job.ts';
+import { isClientId } from '../client.ts';
+import { claimJob, runReport, runScan } from '../job.ts';
 import { askGemini } from '../report/ai.ts';
+import { dueClients } from '../schedule.ts';
 import type { Store } from '../store.ts';
-import { createApp, type App } from './app.ts';
+import { createApp, type App, type SiteMemory } from './app.ts';
+import { same } from './auth.ts';
 import { nodeHandler } from './node.ts';
 import { layout, message } from './views.ts';
 
@@ -48,13 +51,43 @@ export function listOnce(store: Store): Store {
   };
 }
 
+/** Stays while one copy of the function lives. */
+const memory: SiteMemory = { site: null, until: 0 };
+/** More at once than this would use up the free storage limits within days. */
+const MOST_AT_ONCE = 10;
+
+/**
+ * Vercel calls this once a day. Each due scan then gets a request of its own, because one request
+ * has only 300 seconds.
+ */
+async function cron(req: Request, url: URL): Promise<Response> {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || !same(req.headers.get('authorization') ?? '', `Bearer ${secret}`)) return new Response('Not allowed', { status: 401 });
+  const store = listOnce(blobStore);
+  const id = url.searchParams.get('id');
+  if (id) {
+    if (!isClientId(id) || !(await dueClients(store)).includes(id) || !(await claimJob(store, id, 'scan'))) return new Response('Nothing to do');
+    waitUntil(runScan(blobStore, id, { timeMs: SCAN_MS }));
+    return new Response('Started');
+  }
+  const due = (await dueClients(store)).slice(0, MOST_AT_ONCE);
+  // The daily call can come in on an address that needs a Vercel login. The main address does not.
+  const base = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : url.origin;
+  const started = await Promise.all(due.map((one) => fetch(`${base}/cron?id=${one}`, { headers: { authorization: `Bearer ${secret}` }, redirect: 'manual' }).then((r) => r.ok, () => false)));
+  const failed = started.filter((ok) => !ok).length;
+  return new Response(`${due.length - failed} started, ${failed} failed`, { status: failed ? 500 : 200 });
+}
+
 export const vercelApp: App = async (req, address) => {
   if (!process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN) {
     const words = 'In Vercel, open Storage, create a Blob store with Private access and connect it to this project. Then redeploy.';
     return new Response(layout('Storage is missing', message('Storage is missing', words), null), { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
+  const url = new URL(req.url);
+  if (url.pathname === '/cron') return cron(req, url);
   return createApp({
-    store: listOnce(blobStore),
+    store: listOnce(blobStore), memory,
+    ...(!process.env.CRON_SECRET && { scheduleNeeds: 'Needs CRON_SECRET in the hosting settings first: a long random text of letters and digits. Then redeploy.' }),
     setupCode: process.env.SETUP_CODE || null,
     // The work goes on after the page is sent, inside the same 300 seconds.
     start: async (kind, id) => waitUntil(kind === 'scan' ? runScan(blobStore, id, { timeMs: SCAN_MS }) : runReport(blobStore, id, askGemini)),

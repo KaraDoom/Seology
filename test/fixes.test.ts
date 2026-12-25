@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { problem } from '../src/checks/context.ts';
 import { removeNoindex, setMetadata } from '../src/fixes/code.ts';
-import { Clone, proposalsFor, readAnswers, type Fix } from '../src/fixes/engine.ts';
+import { Clone, readAnswers, type Fix } from '../src/fixes/engine.ts';
 import type { ScanFile, ScannedPage } from '../src/output.ts';
 
 const SITE = 'https://shop.test/';
@@ -55,7 +55,7 @@ describe('fixes in a Next.js repository', () => {
   const sent: { url: string; body: { head: string; base: string } }[] = [];
   const log: string[] = [];
   const find = async (key: string) => {
-    const p = (await proposalsFor(clone, SCAN)).find((x) => x.key.startsWith(key));
+    const p = (await clone.proposals(SCAN)).find((x) => x.key.startsWith(key));
     assert.ok(p, key);
     return p;
   };

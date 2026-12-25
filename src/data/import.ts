@@ -1,5 +1,6 @@
 import { normalizeUrl } from '../crawl/url.ts';
 import type { Store } from '../store.ts';
+import { LINK_USE, linkKindOf, readLinks, type LinkData } from './links.ts';
 import { decode, readTable, toNumber, type Table } from './csv.ts';
 
 export interface SearchRow {
@@ -34,6 +35,7 @@ export interface ClientData {
   pages: SearchRow[] | null;
   visits: VisitRow[] | null;
   ads: AdRow[] | null;
+  links: LinkData;
   /** What each file was recognised as, or why it was not used. */
   files: { name: string; use: string }[];
 }
@@ -155,15 +157,26 @@ const USE: Record<Kind, string> = {
   queries: 'Search Console searches', pages: 'Search Console pages', visits: 'Analytics pages', ads: 'Google Ads search terms',
 };
 
+export const noData = (): ClientData => ({ queries: null, pages: null, visits: null, ads: null, links: { sites: null, targets: null, list: null, texts: null }, files: [] });
+
 /** Reads every imported file. Files are recognised by their columns, so names do not matter. */
 export async function importData(store: Store, prefix: string, site: string): Promise<ClientData> {
-  const data: ClientData = { queries: null, pages: null, visits: null, ads: null, files: [] };
+  const data = noData();
   const names = (await store.list(prefix)).map((key) => key.slice(prefix.length));
   let previousPages: SearchRow[] | null = null;
 
   for (const name of names) {
     const note = (use: string) => data.files.push({ name, use });
-    const table = readTable(decode((await store.get(prefix + name)) ?? Buffer.alloc(0)), (columns) => kindOf(columns) !== null);
+    const table = readTable(decode((await store.get(prefix + name)) ?? Buffer.alloc(0)), (columns) => kindOf(columns) !== null || linkKindOf(columns) !== null);
+    const linkKind = table && linkKindOf(table.columns);
+    if (table && linkKind) {
+      if (data.links[linkKind]) note(`not used: another file already holds “${LINK_USE[linkKind]}”`);
+      else {
+        Object.assign(data.links, { [linkKind]: readLinks(linkKind, table) });
+        note(`Search Console links: ${LINK_USE[linkKind].toLowerCase()}`);
+      }
+      continue;
+    }
     const kind = table && kindOf(table.columns);
     if (!table || !kind) {
       note('not used: the columns were not recognised (exports must be in English)');

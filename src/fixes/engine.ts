@@ -23,6 +23,8 @@ export interface Check {
 
 /** One fix on its own branch. Nothing leaves this computer before approval. */
 export interface Fix {
+  /** Set where approval changes the live website itself. */
+  live?: true;
   name: string;
   key: string;
   check: string;
@@ -36,6 +38,9 @@ export interface Fix {
   diff: string;
   /** The new file contents, kept where there is no clone to hold the commit. */
   changes?: Record<string, string>;
+  /** What stood there before, to notice other changes and to undo this one. */
+  before?: Record<string, string>;
+  undoneAt?: string;
   checks: Check[];
   createdAt: string;
   /** Set once approved and sent to GitHub. */
@@ -63,10 +68,13 @@ export interface Workspace {
   exists(): Promise<boolean>;
   /** Gets the latest code and returns the name of the main branch. */
   refresh(): Promise<string>;
-  site(): Promise<NextSite>;
+  /** What can be fixed, from the latest scan. */
+  proposals(scan: ScanFile): Promise<Proposal[]>;
   make(proposal: Proposal, answers: Record<string, string>, log: (line: string) => void): Promise<Fix>;
   send(fix: Fix, finding: string): Promise<NonNullable<Fix['pullRequest']>>;
   drop(fix: Fix): Promise<void>;
+  /** Puts back what an approved fix changed. Only where fixes go straight to the website. */
+  undo?(fix: Fix): Promise<void>;
 }
 
 export const fixName = (proposal: Proposal) =>
@@ -140,7 +148,7 @@ export class Clone implements Workspace {
     await this.#git(['clean', '-fd']);
   }
 
-  site = async () => NextSite.fromFolder(this.dir);
+  proposals = async (scan: ScanFile) => propose(NextSite.fromFolder(this.dir), scan);
 
   async #write(file: string, text: string): Promise<void> {
     const parts = file.split('/');
@@ -241,6 +249,5 @@ export function readAnswers(proposal: Proposal, form: Record<string, string>): R
   return answers;
 }
 
-export const proposalsFor = async (code: Workspace, scan: ScanFile) => propose(await code.site(), scan);
 export const deleteFix = (store: Store, id: string, name: string) => store.delete(`${fixesPrefix(id)}${name}.json`);
 export const deleteClones = (workDir: string, id: string) => rm(path.join(workDir, id), { recursive: true, force: true });

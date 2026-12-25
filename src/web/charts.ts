@@ -37,7 +37,7 @@ export interface Column {
 export function columns(name: string, all: Column[]): string {
   const sum = (c: Column) => c.parts.reduce((n, p) => n + p.value, 0);
   const max = roundUp(Math.max(...all.map(sum)));
-  return `<div class="columns" role="group" aria-label="${esc(name)}"><div class="grid" aria-hidden="true">${[max, max / 2, 0].map((n) => `<span>${num(n)}</span>`).join('')}</div><ol>${all.map((c) => {
+  return `<div class="columns" role="group" aria-label="${esc(name)}"><div class="grid" aria-hidden="true">${[max, max / 2, 0].map((n) => `<span>${num(n)}</span>`).join('')}</div><ol${all.length > 6 ? ' class="many"' : ''}>${all.map((c) => {
     const inner = `<span class="stack" style="height:${share(sum(c), max)}">${c.value ? `<b>${esc(c.value)}</b>` : ''}${c.parts.filter((p) => p.value).map((p) => `<i class="${p.cls}" style="flex-grow:${p.value}"></i>`).join('')}</span>`;
     const label = `aria-label="${esc(c.tip.join(', '))}"${tip(...c.tip)}`;
     return `<li>${c.href ? `<a href="${esc(c.href)}" ${label}>${inner}</a>` : `<span class="hit" tabindex="0" role="img" ${label}>${inner}</span>`}<small>${esc(c.label)}</small></li>`;

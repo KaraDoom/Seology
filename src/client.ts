@@ -2,6 +2,7 @@ import { LIMITS } from './config.ts';
 import { normalizeUrl } from './crawl/url.ts';
 import type { Report } from './report/html.ts';
 import type { ScanFile } from './output.ts';
+import { isEvery } from './schedule.ts';
 import { getJson, putJson, type Store } from './store.ts';
 import type { ClientInput, ObservedRanking } from './types.ts';
 
@@ -59,7 +60,7 @@ export function readForm(form: Record<string, string>, today: string): { input: 
   if (!permissionConfirmed) faults.push('Confirm that the client has given permission.');
   return {
     faults,
-    input: { siteUrl: siteUrl ?? '', businessType: get('businessType'), city: get('city'), targetSearches, competitors, observedRankings, permissionConfirmed, privateWords: lines(get('privateWords')), repoUrl },
+    input: { siteUrl: siteUrl ?? '', businessType: get('businessType'), city: get('city'), targetSearches, competitors, observedRankings, permissionConfirmed, privateWords: lines(get('privateWords')), repoUrl, ...(isEvery(form.scanEvery) && { scanEvery: form.scanEvery }) },
   };
 }
 

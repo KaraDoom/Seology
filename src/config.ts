@@ -18,7 +18,13 @@ export interface CrawlLimits {
   delayMs: number;
   timeoutMs: number;
   maxBytes: number;
+  /** When to stop reading (as from Date.now()), for hosting that ends work after a set time. */
+  stopAt?: number;
 }
+
+/** A request already under way at the stop time may take this much longer. */
+export const STOP_GRACE_MS = 15_000;
+export const OUT_OF_TIME = 'the time for one scan on this hosting ran out';
 
 export const CLIENT_LIMITS: CrawlLimits = {
   maxPages: 100,

@@ -123,13 +123,15 @@ export async function checkCompetitors(
 ): Promise<Finding[]> {
   if (!input.competitors.length) return [notChecked('competitor_content', client.site, 'No competitors were entered.')];
   const out: Finding[] = [];
-  for (const url of input.competitors) {
+  for (const [i, url] of input.competitors.entries()) {
     if (sameSite(url, client.site)) {
       out.push(notChecked('competitor_content', url, 'This competitor address is the client\'s own site.'));
       continue;
     }
+    // Each competitor gets an equal part of the time that is left.
+    const stopAt = limits.stopAt && Date.now() + (limits.stopAt - Date.now()) / (input.competitors.length - i);
     try {
-      const rival = buildContext(input, await crawl(url, { limits, priority, onPage: (_n, u) => onPage?.(u) }));
+      const rival = buildContext(input, await crawl(url, { limits: { ...limits, ...(stopAt && { stopAt }) }, priority, onPage: (_n, u) => onPage?.(u) }));
       out.push(...compare(client, rival));
       if (rival.crawl.stopped && rival.content.length) out.push(notChecked('competitor_content', url, `Only partly read: ${list([rival.crawl.stopped])}`));
     } catch (err) {

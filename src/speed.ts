@@ -1,4 +1,4 @@
-import { LIMITS } from './config.ts';
+import { LIMITS, OUT_OF_TIME } from './config.ts';
 import { list, notChecked, passed, problem, tidy, type Context } from './checks/context.ts';
 import { describeError } from './crawl/fetcher.ts';
 import { isPrivateHost, isUtilityPage } from './crawl/url.ts';
@@ -36,13 +36,18 @@ export function pickSpeedPages(ctx: Context): string[] {
     .map((p) => p.url);
 }
 
-export async function checkSpeed(urls: string[], site: string, onPage?: (url: string) => void): Promise<Finding[]> {
+export async function checkSpeed(urls: string[], site: string, onPage?: (url: string) => void, stopAt = Infinity): Promise<Finding[]> {
   if (!urls.length) return [notChecked(ID, site, 'No page could be read.')];
   if (isPrivateHost(site)) return [notChecked(ID, site, 'Google cannot reach a site that only exists on this computer or network.')];
   const out: Finding[] = [];
   for (const url of urls) {
+    const left = stopAt - Date.now();
+    if (left < 5000) {
+      out.push(notChecked(ID, site, `Skipped, because ${OUT_OF_TIME}: ${list(urls.slice(out.length))}`));
+      break;
+    }
     onPage?.(url);
-    const finding = await checkOne(url);
+    const finding = await checkOne(url, Math.min(120_000, left));
     out.push(finding);
     // A quota or key problem will be the same for every page.
     if (/HTTP (?:400|403|429)/.test(finding.evidence) && finding.status === 'not_checked') {
@@ -54,14 +59,14 @@ export async function checkSpeed(urls: string[], site: string, onPage?: (url: st
   return out;
 }
 
-async function checkOne(url: string): Promise<Finding> {
+async function checkOne(url: string, timeoutMs: number): Promise<Finding> {
   const query = new URLSearchParams({ url, strategy: 'mobile', category: 'performance' });
   const key = process.env.PAGESPEED_API_KEY;
   try {
     const res = await fetch(`${API}?${query}`, {
       // Sent as a header so that the key never appears in an address or error message.
       headers: key ? { 'x-goog-api-key': key } : {},
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const answer = (await res.json().catch(() => ({}))) as PsiAnswer;
     if (!res.ok) {

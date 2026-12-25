@@ -55,7 +55,8 @@ export async function runJob(store: Store, id: string, kind: JobKind, work: (log
   try {
     await work((line) => {
       job.lines.push(line.trim());
-      void save();
+      // Where writes are limited, the heartbeat alone saves the progress.
+      if (!store.metered) void save();
     });
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);

@@ -20,6 +20,22 @@ Add keys under **Settings**. All are optional:
 | Gemini (free) | AI wording in reports | Reports use the built-in wording |
 | GitHub | Private repositories, opening pull requests | Uses this computer's Git login, and gives you a link to open the pull request yourself |
 
+## Run it on Vercel
+
+Vercel's free plan is for personal, non-commercial use. Client work needs Pro.
+
+1. In Vercel, import this repository. The settings come from `vercel.json`.
+2. Open the project's **Storage** tab, create a **Blob** store with **Private** access and connect it to the project. The access cannot be changed later.
+3. Under **Settings**, **Environment Variables**, add `SETUP_CODE` with a long random text. Add `PAGESPEED_API_KEY` and `GEMINI_API_KEY` if you have them.
+4. Under **Deployments**, redeploy the latest one. Open the site and choose your password with the setup code.
+
+What is different there:
+
+- **Fixes do not work.** They need Git and room to build the client's site.
+- Vercel ends work after 5 minutes, so a scan stops in time and lists what it did not get to. Large or slow sites are read in part.
+- Uploads are limited to about 4.5 MB at once.
+- Client data is kept in the project's Blob store. It does not move to your PC or VPS by itself. The free plan allows 2,000 writes and lists a month. Going over blocks the storage for 30 days.
+
 ## Try it on Netlify
 
 1. In Netlify, import this repository and choose the branch to deploy. The settings come from `netlify.toml`.

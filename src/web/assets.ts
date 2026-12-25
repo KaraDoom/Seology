@@ -124,7 +124,7 @@ if (box) {
         list.scrollTop = list.scrollHeight;
       }
     } catch {}
-    setTimeout(tick, 1500);
+    setTimeout(tick, Number(box.dataset.wait));
   };
   setTimeout(tick, 1000);
 }

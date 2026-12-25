@@ -73,7 +73,9 @@ export function createApp(options: AppOptions): App {
     const secure = url.protocol === 'https:';
     const loggedIn = await auth.isLoggedIn(req.headers.get('cookie'));
 
-    if (!(await auth.hasOwner())) return setup(req, url, post, secure);
+    // Strangers trying random addresses get this far without the store being read.
+    if (!loggedIn && !['/', '/setup', '/login'].includes(url.pathname)) return go('/login');
+    if (!loggedIn && !(await auth.hasOwner())) return setup(req, url, post, secure);
     if (url.pathname === '/setup') return go('/');
     if (url.pathname === '/login') {
       if (loggedIn) return go('/');
@@ -90,6 +92,13 @@ export function createApp(options: AppOptions): App {
     if (url.pathname === '/settings/password' && post) return changePassword(req, address, secure);
     const [, root, id, ...rest] = url.pathname.split('/');
     if (root !== 'clients' || !id || !isClientId(id)) throw new NotFound();
+    // Asked for again and again while work runs, so it reads nothing else.
+    if (rest[0] === 'jobs' && !post) {
+      const kind = JOB_KINDS.find((k) => k === rest[1]);
+      const job = kind && (await readJob(store, id, kind));
+      if (!job) throw new NotFound();
+      return reply(JSON.stringify({ status: job.status, lines: job.lines }), 200, 'application/json');
+    }
     const input = await loadClient(store, id);
     if (!input) throw new NotFound();
     return client(req, url, post, id, input, rest);
@@ -161,7 +170,7 @@ export function createApp(options: AppOptions): App {
     const latest = scans[0] ? await loadScan(store, id, scans[0]) : null;
     const running = async (kind: JobKind) => {
       const job = await readJob(store, id, kind);
-      return { page: job?.status === 'running' ? view.progress(id, job, kind) : null, failed: job?.status === 'failed' ? [job.error ?? 'It did not finish.'] : [] };
+      return { page: job?.status === 'running' ? view.progress(id, job, kind, store.metered ? 10_000 : 1500) : null, failed: job?.status === 'failed' ? [job.error ?? 'It did not finish.'] : [] };
     };
     const begin = async (kind: 'scan' | 'report') => {
       if (!(await claimJob(store, id, kind))) return;
@@ -178,12 +187,6 @@ export function createApp(options: AppOptions): App {
       case 'POST scan':
         await begin('scan');
         return go(at);
-      case 'GET jobs': {
-        const kind = JOB_KINDS.find((k) => k === name);
-        const job = kind && (await readJob(store, id, kind));
-        if (!job) throw new NotFound();
-        return reply(JSON.stringify({ status: job.status, lines: job.lines }), 200, 'application/json');
-      }
       case 'GET compare': {
         if (scans.length < 2) return show('', '<p>Scan the site at least twice to compare.</p>');
         const pick = (key: string, other: string) => (scans.includes(url.searchParams.get(key) ?? '') ? url.searchParams.get(key)! : other);

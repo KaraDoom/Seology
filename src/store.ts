@@ -1,13 +1,15 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-/** Where client data lives: a folder on a PC or VPS, or Netlify Blobs. Keys look like "clients/x/client.json". */
+/** Where client data lives: a folder on a PC or VPS, or the hosting's own storage. Keys look like "clients/x/client.json". */
 export interface Store {
   get(key: string): Promise<Buffer | null>;
   put(key: string, value: string | Buffer): Promise<void>;
   /** All keys that start with the prefix, sorted. */
   list(prefix: string): Promise<string[]>;
   delete(key: string): Promise<void>;
+  /** Set where every read and write counts towards a monthly limit, so progress is saved and asked for less often. */
+  readonly metered?: boolean;
 }
 
 export async function getJson<T>(store: Store, key: string): Promise<T | null> {

@@ -111,7 +111,7 @@ const WORKING: Record<JobKind, [title: string, text: string]> = {
   fix: ['Working on the code', 'Building and testing can take several minutes. You can close this page and come back.'],
 };
 
-export const progress = (id: string, job: Job, kind: JobKind) => `<section class="sheet" data-job="/clients/${id}/jobs/${kind}" aria-live="polite"><h2 style="margin-top:0">${WORKING[kind][0]}</h2>
+export const progress = (id: string, job: Job, kind: JobKind, waitMs: number) => `<section class="sheet" data-job="/clients/${id}/jobs/${kind}" data-wait="${waitMs}" aria-live="polite"><h2 style="margin-top:0">${WORKING[kind][0]}</h2>
 <p class="soft">${WORKING[kind][1]}</p><ol class="progress">${job.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></section>`;
 
 const found = (items: { url: string; message: string; evidence: string }[]) =>

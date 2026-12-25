@@ -1,4 +1,4 @@
-import { BOT_NAME, LIMITS, type CrawlLimits } from '../config.ts';
+import { BOT_NAME, LIMITS, OUT_OF_TIME, type CrawlLimits } from '../config.ts';
 import type { CrawlResult, Page, Redirect } from '../types.ts';
 import { Fetcher, type FetchResult } from './fetcher.ts';
 import { readPage } from './page.ts';
@@ -30,6 +30,7 @@ export async function crawl(input: string, options: CrawlOptions): Promise<Crawl
   if (!startUrl) throw new Error(`Not a web address: ${input}`);
   const { limits } = options;
   const fetcher = new Fetcher(limits);
+  const late = () => limits.stopAt !== undefined && Date.now() + fetcher.delayMs >= limits.stopAt;
 
   const robotsByOrigin = new Map<string, Robots>();
   const robotsFor = async (url: string): Promise<Robots> => {
@@ -68,7 +69,7 @@ export async function crawl(input: string, options: CrawlOptions): Promise<Crawl
   const variants = new Map<string, number>();
   let counter = 0;
 
-  const add = async (url: string, text: string, late: boolean) => {
+  const add = async (url: string, text: string, last: boolean) => {
     if (known.has(url) || !sameSite(url, startUrl) || isAction(url)) return;
     known.add(url);
     if (isAsset(url)) {
@@ -91,7 +92,7 @@ export async function crawl(input: string, options: CrawlOptions): Promise<Crawl
         return;
       }
     }
-    queue.push({ url, order: (options.priority?.(url, text) ?? 0) * 1e6 + (late ? 5e5 : 0) + counter++ });
+    queue.push({ url, order: (options.priority?.(url, text) ?? 0) * 1e6 + (last ? 5e5 : 0) + counter++ });
   };
 
   const byUrl = new Map<string, Page>();
@@ -106,6 +107,10 @@ export async function crawl(input: string, options: CrawlOptions): Promise<Crawl
 
   while (queue.length) {
     if (visited >= limits.maxPages) break;
+    if (late()) {
+      result.stopped = OUT_OF_TIME;
+      break;
+    }
     queue.sort((a, b) => a.order - b.order);
     const { url } = queue.shift()!;
     if (byUrl.has(url)) continue;
@@ -177,7 +182,11 @@ export async function crawl(input: string, options: CrawlOptions): Promise<Crawl
   if (result.stopped === null) {
     const files = [...documents];
     result.filesNotVisited = Math.max(0, files.length - LIMITS.linkedFiles);
-    for (const url of files.slice(0, LIMITS.linkedFiles)) {
+    for (const [i, url] of files.slice(0, LIMITS.linkedFiles).entries()) {
+      if (late()) {
+        result.filesNotVisited = files.length - i;
+        break;
+      }
       if (!(await gate(url))) continue;
       const res = await fetcher.get(url, gate, 'HEAD');
       result.files.push({ url, status: res.redirectProblem ? null : res.status });

@@ -1,4 +1,4 @@
-import { LIMITS, USER_AGENT, type CrawlLimits } from '../config.ts';
+import { LIMITS, OUT_OF_TIME, STOP_GRACE_MS, USER_AGENT, type CrawlLimits } from '../config.ts';
 import type { Hop } from '../types.ts';
 import { normalizeUrl, sameSite } from './url.ts';
 
@@ -70,15 +70,17 @@ export class Fetcher {
 
   async #once(url: string, method: string) {
     const wait = this.#nextAt - Date.now();
+    const none = { status: null, headers: new Headers(), body: Buffer.alloc(0) };
+    const left = (this.limits.stopAt ?? Infinity) + STOP_GRACE_MS - Date.now() - Math.max(0, wait);
+    if (left <= 0) return { ...none, error: OUT_OF_TIME };
     if (wait > 0) await sleep(wait);
     this.requests++;
-    const none = { status: null, headers: new Headers(), body: Buffer.alloc(0) };
     try {
       const res = await fetch(url, {
         method,
         redirect: 'manual',
         headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5' },
-        signal: AbortSignal.timeout(this.limits.timeoutMs),
+        signal: AbortSignal.timeout(Math.min(this.limits.timeoutMs, left)),
       });
       const chunks: Uint8Array[] = [];
       let size = 0;

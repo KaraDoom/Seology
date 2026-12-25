@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { listClients } from '../client.ts';
@@ -12,8 +12,7 @@ import { askGemini, type Ask } from '../report/ai.ts';
 import type { ScanOptions } from '../scan.ts';
 import { FileStore } from '../store.ts';
 import { createApp } from './app.ts';
-
-const MAX_BODY = 21_000_000;
+import { nodeHandler } from './node.ts';
 
 export interface ServerOptions {
   dataDir: string;
@@ -26,17 +25,6 @@ export interface ServerOptions {
   scan?: ScanOptions;
   ask?: Ask;
   github?: GitHubOptions;
-}
-
-async function readBody(req: IncomingMessage): Promise<Buffer | null> {
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const part of req as AsyncIterable<Buffer>) {
-    size += part.length;
-    if (size > MAX_BODY) return null;
-    parts.push(part);
-  }
-  return Buffer.concat(parts);
 }
 
 /** Saves keys in the .env file, keeping its other lines. */
@@ -68,24 +56,8 @@ export async function startServer(options: ServerOptions): Promise<{ server: Ser
     ...(options.github && { github: options.github }),
   });
 
-  const server = createServer((req, res) => {
-    void (async () => {
-      const header = (name: string) => (options.trustProxy ? String(req.headers[name] ?? '').split(',').at(-1)!.trim() : '');
-      const protocol = header('x-forwarded-proto') === 'https' ? 'https' : 'http';
-      const base = `${protocol}://${req.headers.host ?? 'localhost'}`;
-      if (!URL.canParse(req.url ?? '/', base) || !req.url?.startsWith('/')) return void res.writeHead(400).end();
-      const body = req.method === 'POST' ? await readBody(req) : undefined;
-      if (body === null) return void res.writeHead(413, { connection: 'close' }).end('Upload up to 20 MB at once.');
-      const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (v === undefined ? [] : [[k, Array.isArray(v) ? v.join(', ') : v] as [string, string]])));
-      const answer = await app(new Request(base + req.url, { method: req.method ?? 'GET', headers, ...(body && { body: new Uint8Array(body) }) }), header('x-forwarded-for') || req.socket.remoteAddress || 'unknown');
-      res.writeHead(answer.status, Object.fromEntries(answer.headers));
-      res.end(req.method === 'HEAD' ? undefined : Buffer.from(await answer.arrayBuffer()));
-    })().catch((err: unknown) => {
-      console.error(err);
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
-    });
-  });
+  const answer = nodeHandler(app, options.trustProxy ?? false);
+  const server = createServer((req, res) => void answer(req, res));
   const host = options.host || '127.0.0.1';
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
